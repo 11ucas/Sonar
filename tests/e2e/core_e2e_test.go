@@ -543,13 +543,13 @@ func TestE2EMultiColumnColumnsSplitWidthEvenly(t *testing.T) {
 		}
 	}
 	rootRect, _ := tt.Find("docs")
-	subRect, _ := tt.Find("sub")
+	midRect, _ := tt.Find("notes.md")
 	leafRect, _ := tt.Find("deep.txt")
-	gap1 := subRect.X - rootRect.X
-	gap2 := leafRect.X - subRect.X
+	gap1 := midRect.X - rootRect.X
+	gap2 := leafRect.X - midRect.X
 	if gap1 < 280 || gap2 < 280 {
-		t.Fatalf("expected 3 columns to split the file pane evenly (gap1=%.1f gap2=%.1f), got rects root=%+v sub=%+v leaf=%+v",
-			gap1, gap2, rootRect, subRect, leafRect)
+		t.Fatalf("expected 3 columns to split the file pane evenly (gap1=%.1f gap2=%.1f), got rects root=%+v mid=%+v leaf=%+v",
+			gap1, gap2, rootRect, midRect, leafRect)
 	}
 	if gap1-gap2 > 20 || gap2-gap1 > 20 {
 		t.Fatalf("expected equal column spacing, got gap1=%.1f gap2=%.1f", gap1, gap2)
@@ -598,8 +598,8 @@ func TestE2EMultiColumnTabTitleSyncsSelectedDirectory(t *testing.T) {
 	}
 	assertTabTitle := func(want string) {
 		t.Helper()
-		if _, ok := tt.AccessByRole(ui.RoleGroup, want); !ok {
-			t.Fatalf("expected tab title %q to be rendered", want)
+		if _, ok := tt.AccessByRole(ui.RoleButton, want); !ok {
+			t.Fatalf("expected sidebar tab title %q to be rendered", want)
 		}
 	}
 
@@ -680,7 +680,7 @@ func TestE2ESonarConnectOnboardingConfirm(t *testing.T) {
 
 	// The fixed app sidebar stays visible throughout Settings; clicking the
 	// settings menu's "Back to app" row returns to the workspace content.
-	if !tt.HasText("Home") {
+	if !tt.HasText("New Tab") {
 		t.Fatal("expected the fixed app sidebar to remain visible while Settings is open")
 	}
 	clickButton("Back to app")

@@ -35,6 +35,8 @@ func TestE2EUnifiedAddLocationOrDeviceModal(t *testing.T) {
 	defer app.Close()
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	app.OpenNewTab()
+	tt.Frame()
 
 	for _, want := range []string{"Locations & Devices"} {
 		if !tt.HasText(want) {
@@ -47,7 +49,7 @@ func TestE2EUnifiedAddLocationOrDeviceModal(t *testing.T) {
 
 	// Header + opens the unified modal with Sonar Connect first and Network
 	// Location grouping SSH/SMB/WebDAV/Connect Server.
-	info, ok := tt.AccessByRole(ui.RoleButton, "Add Location or Device")
+	info, ok := tt.AccessByRole(ui.RoleButton, "Add Device")
 	if !ok {
 		t.Fatalf("could not find Locations & Devices add button; texts=%v", tt.Texts())
 	}

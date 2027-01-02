@@ -88,6 +88,7 @@ func TestWorkspaceSidebarEmptyStateAndCreate(t *testing.T) {
 
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 	if !tt.HasText(app.t("sidebar.workspaces")) {
 		t.Fatalf("expected workspace section header")
 	}
@@ -406,8 +407,9 @@ func TestWorkspaceSidebarSectionVisibleAcrossDevicesAndClickable(t *testing.T) {
 	eng.Registry.Register(sshHost)
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 	if !tt.HasText(app.t("sidebar.workspaces")) || !tt.HasText("DemoWS") {
-		t.Fatalf("expected workspace section and row in local sidebar")
+		t.Fatalf("expected workspace section and row on Onboarding")
 	}
 	if err := tt.Click("DemoWS"); err != nil {
 		t.Fatalf("click workspace row: %v", err)
@@ -422,8 +424,10 @@ func TestWorkspaceSidebarSectionVisibleAcrossDevicesAndClickable(t *testing.T) {
 	if got := app.curTab().HostID; got != sshHost.id {
 		t.Fatalf("expected ssh device, got %q", got)
 	}
+	app.OpenNewTab()
+	tt.Frame()
 	if !tt.HasText(app.t("sidebar.workspaces")) || !tt.HasText("DemoWS") {
-		t.Fatalf("workspace section must stay visible on remote device sidebar")
+		t.Fatalf("workspace section must stay visible on remote host Onboarding")
 	}
 	if err := tt.Click("DemoWS"); err != nil {
 		t.Fatalf("click workspace row from remote device: %v", err)
@@ -509,8 +513,9 @@ func TestWorkspaceEditorCrossHostPickerValidationAndSave(t *testing.T) {
 	}
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 	if !tt.HasText("Cross Host") {
-		t.Fatalf("sidebar row must appear immediately after save")
+		t.Fatalf("workspace chip must appear immediately after save")
 	}
 }
 

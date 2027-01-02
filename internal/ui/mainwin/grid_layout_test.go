@@ -160,7 +160,9 @@ func TestGridViewFillsHorizontalSpaceAndAlignsPartialRow(t *testing.T) {
 	app.SetViewMode(ViewGrid)
 	app.setPreviewOpen(false)
 
-	// 728 - 2*14 = 700 available width -> 4 columns with gap = (700 - 4*144)/3 = 41.333...
+	// Content panel frame+padding+1px border insets the workspace by 6px per side.
+	const contentInset = 6
+	// 728 - 2*6 - 2*14 = 688 available width -> 4 columns with gap = (688 - 4*144)/3 = 37.333...
 	const winW = 728
 	tt := ui.NewTester(app.View, winW, 600)
 	tt.Frame()
@@ -177,12 +179,12 @@ func TestGridViewFillsHorizontalSpaceAndAlignsPartialRow(t *testing.T) {
 		ys[i] = r.Y
 	}
 
-	wantCols, wantGap := gridColumnLayout(winW - filePaneEdgeInset*2)
+	wantCols, wantGap := gridColumnLayout(winW - 2*contentInset - filePaneEdgeInset*2)
 	if wantCols != 4 || wantGap <= gridColMinGap {
 		t.Fatalf("unexpected layout for test width: cols=%d gap=%.2f", wantCols, wantGap)
 	}
-	wantCol0Center := filePaneEdgeInset + gridItemMinWidth/2
-	wantCol3Center := float32(winW) - filePaneEdgeInset - gridItemMinWidth/2
+	wantCol0Center := contentInset + filePaneEdgeInset + gridItemMinWidth/2
+	wantCol3Center := float32(winW) - contentInset - filePaneEdgeInset - gridItemMinWidth/2
 	if math.Abs(float64(centers[0]-wantCol0Center)) > 1.0 {
 		t.Fatalf("col 0 center=%.2f, want %.2f", centers[0], wantCol0Center)
 	}
@@ -220,7 +222,7 @@ func TestGridViewFillsHorizontalSpaceAndAlignsPartialRow(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected %s on row 0 with preview open", names[openCols-1])
 	}
-	wantLastCenter := tab.curMainPaneWidth - filePaneEdgeInset - gridItemMinWidth/2
+	wantLastCenter := contentInset + tab.curMainPaneWidth - filePaneEdgeInset - gridItemMinWidth/2
 	if math.Abs(float64(lastRow0.X+lastRow0.W/2-wantLastCenter)) > 1.0 {
 		t.Fatalf("preview open rightmost col center=%.2f, want %.2f (gap=%.2f)", lastRow0.X+lastRow0.W/2, wantLastCenter, openGap)
 	}
@@ -259,6 +261,7 @@ func TestRecentGridViewFillsHorizontalSpace(t *testing.T) {
 	app.SetViewModeForTab(tab, ViewGrid)
 	app.setPreviewOpen(false)
 
+	const contentInset = 6
 	const winW = 728
 	tt := ui.NewTester(app.View, winW, 600)
 	tt.Frame()
@@ -274,8 +277,8 @@ func TestRecentGridViewFillsHorizontalSpace(t *testing.T) {
 	}
 	c0 := r0.X + r0.W/2
 	c3 := r3.X + r3.W/2
-	wantCol0Center := filePaneEdgeInset + gridItemMinWidth/2
-	wantCol3Center := float32(winW) - filePaneEdgeInset - gridItemMinWidth/2
+	wantCol0Center := contentInset + filePaneEdgeInset + gridItemMinWidth/2
+	wantCol3Center := float32(winW) - contentInset - filePaneEdgeInset - gridItemMinWidth/2
 	if math.Abs(float64(c0-wantCol0Center)) > 1.0 {
 		t.Fatalf("recent grid col 0 center=%.2f, want %.2f", c0, wantCol0Center)
 	}

@@ -341,6 +341,7 @@ func TestRemoveHostConfirmationInSettingsAndDeviceMenu(t *testing.T) {
 		app.setSidebarLocationPinned(sidebarRemoteLocationID(host.id), true)
 		tt := ui.NewTester(app.View, 1280, 800)
 		tt.Frame()
+		openOnboardingForTest(t, app, tt)
 
 		confirmed := 0
 		allowRemoval := false

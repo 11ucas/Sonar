@@ -191,6 +191,9 @@ func (a *App) tabDisplayTitle(t *Tab) string {
 	if t == nil {
 		return ""
 	}
+	if t.Onboarding {
+		return a.t("sidebar.new_tab")
+	}
 	dir := a.tabDisplayDir(t)
 	if t.CategoryID == "" && t.HostID == provider.LocalHostID {
 		if a.isTrashDir(t.HostID, dir) {

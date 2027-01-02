@@ -289,6 +289,7 @@ func (a *App) prepareTrashTab(t *Tab, pushHistory bool) {
 			t.ForwardStack = nil
 		}
 	}
+	a.clearOnboardingState(t)
 	t.clearPendingAutoPreview()
 	t.clearDoubleClickSuppress()
 	t.resetDirLoading()

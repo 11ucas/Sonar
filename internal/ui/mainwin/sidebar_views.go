@@ -9,7 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *App) viewSidebar(c *ui.Context) {
+func (a *App) viewLegacySidebar(c *ui.Context) {
 	p := a.palette
 	t := a.curTab()
 

@@ -95,9 +95,6 @@ func TestE2ERemoteFavoritesPersistence(t *testing.T) {
 	defer app.Close()
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
-	if !tt.HasText("Home") || !tt.HasText("Work") {
-		t.Fatalf("expected seeded remote favorites in sidebar, texts=%v", tt.Texts())
-	}
 
 	// Add a directory from the folder context menu; async Stat validation persists it.
 	if err := tt.RightClick("Extra"); err != nil {
@@ -125,7 +122,12 @@ func TestE2ERemoteFavoritesPersistence(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
-	// Remove a favorite from the sidebar context menu and verify config.toml persistence.
+	// Open the Onboarding tab to verify remote favorites and remove one via context menu.
+	app.OpenNewTab()
+	tt.Frame()
+	if !tt.HasText("Home") || !tt.HasText("Work") || !tt.HasText("Extra") {
+		t.Fatalf("expected seeded remote favorites on Onboarding, texts=%v", tt.Texts())
+	}
 	deadline = time.Now().Add(3 * time.Second)
 	if err := tt.RightClick("Work"); err != nil {
 		t.Fatalf("right click Work favorite: %v", err)

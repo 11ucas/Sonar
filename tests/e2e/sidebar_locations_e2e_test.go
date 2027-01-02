@@ -27,6 +27,9 @@ func TestE2ESidebarGlobalLocationsAcrossWorkspaceAndRemote(t *testing.T) {
 	if err := os.Mkdir(localFavorite, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(localFavorite, "local-marker.txt"), []byte("ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	hostID := provider.HostID("ssh-e2e")
 	cfg := config.Default()
 	cfg.Language = i18n.LangEN
@@ -73,13 +76,17 @@ func TestE2ESidebarGlobalLocationsAcrossWorkspaceAndRemote(t *testing.T) {
 	if tt.HasText("This Machine") || tt.HasText("Switch device") {
 		t.Fatal("top-left device selector should be removed")
 	}
+
+	// Sidebar content now lives on Onboarding; open a new tab to reach it.
+	app.OpenNewTab()
+	tt.Frame()
 	for _, want := range []string{"LOCAL-ONLY", "e2e-ssh", "RemoteWS"} {
 		if !tt.HasText(want) {
-			t.Fatalf("global sidebar missing %q; texts=%v", want, tt.Texts())
+			t.Fatalf("Onboarding missing %q; texts=%v", want, tt.Texts())
 		}
 	}
 
-	// Open a remote workspace member: navigation stays in place, sidebar stays global.
+	// Open a remote workspace member: the Onboarding tab navigates in place.
 	if err := tt.Click("RemoteWS"); err != nil {
 		t.Fatalf("open workspace: %v", err)
 	}
@@ -93,17 +100,20 @@ func TestE2ESidebarGlobalLocationsAcrossWorkspaceAndRemote(t *testing.T) {
 		t.Fatalf("open workspace member: %v", err)
 	}
 	tt.Frame()
-	for _, want := range []string{"LOCAL-ONLY", "e2e-ssh", "RemoteWS"} {
-		if !tt.HasText(want) {
-			t.Fatalf("sidebar swapped while entering remote workspace member; missing %q", want)
-		}
-	}
 	if title := app.WindowTitle(); title != "Sonar — RemoteWS" {
 		t.Fatalf("workspace member window title = %q, want workspace context", title)
 	}
 
-	// Clicking the remote device row from Locations opens its home folder in
-	// the same tab; the sidebar keeps local favorites and remote locations.
+	// A fresh Onboarding tab still exposes global local favorites and devices.
+	app.OpenNewTab()
+	tt.Frame()
+	for _, want := range []string{"LOCAL-ONLY", "e2e-ssh"} {
+		if !tt.HasText(want) {
+			t.Fatalf("Onboarding missing %q after entering remote workspace; texts=%v", want, tt.Texts())
+		}
+	}
+
+	// Clicking the remote device opens its home in the current Onboarding tab.
 	if err := tt.Click("e2e-ssh"); err != nil {
 		t.Fatalf("open remote location row: %v", err)
 	}
@@ -111,20 +121,19 @@ func TestE2ESidebarGlobalLocationsAcrossWorkspaceAndRemote(t *testing.T) {
 	if !tt.HasText("notes.txt") {
 		t.Fatalf("remote directory did not render; texts=%v", tt.Texts())
 	}
-	for _, want := range []string{"LOCAL-ONLY", "e2e-ssh"} {
-		if !tt.HasText(want) {
-			t.Fatalf("sidebar missing %q after opening remote location", want)
-		}
-	}
 	if title := app.WindowTitle(); title != "Sonar" {
 		t.Fatalf("remote folder window title = %q, want neutral", title)
 	}
 
+	// Returning to a local favorite from another Onboarding tab works and keeps
+	// both the remote directory and local directory tabs alive.
+	app.OpenNewTab()
+	tt.Frame()
 	if err := tt.Click("LOCAL-ONLY"); err != nil {
 		t.Fatalf("return to local favorite: %v", err)
 	}
 	tt.Frame()
-	if !tt.HasText("LOCAL-ONLY") || !tt.HasText("e2e-ssh") {
-		t.Fatal("sidebar should remain stable after returning local")
+	if !tt.HasText("local-marker.txt") {
+		t.Fatalf("expected local directory listing; texts=%v", tt.Texts())
 	}
 }

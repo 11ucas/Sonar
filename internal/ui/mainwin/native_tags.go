@@ -390,6 +390,7 @@ func (a *App) prepareNativeTagTab(t *Tab, summary store.NativeTagSummary) {
 	if t == nil {
 		return
 	}
+	a.clearOnboardingState(t)
 	a.clearWorkspaceContext(t)
 	if t.NativeTagKey != summary.Key || t.FilterText != "" {
 		t.clearBrowsingResults()

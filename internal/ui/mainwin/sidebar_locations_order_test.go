@@ -13,6 +13,7 @@ func TestSidebarLocationsReorderAndPinPersist(t *testing.T) {
 	app.macVolumes = []macVolumeInfo{{Name: "Macintosh HD", Path: "/", Kind: macVolumeInternal}}
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 
 	ids := app.sidebarOrderedLocationIDs()
 	indexOf := func(list []string, id string) int {
@@ -144,10 +145,11 @@ func TestSidebarRemoteConnectionPopoverOnHover(t *testing.T) {
 	eng.Registry.Register(relay)
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 
-	for _, hidden := range []string{app.t("device.connect_badge"), app.t("settings.path_relay")} {
+	for _, hidden := range []string{app.t("settings.path_relay")} {
 		if tt.HasText(hidden) {
-			t.Fatalf("connection badge %q should not render inline before hover; texts=%v", hidden, tt.Texts())
+			t.Fatalf("connection route %q should not render inline before hover; texts=%v", hidden, tt.Texts())
 		}
 	}
 

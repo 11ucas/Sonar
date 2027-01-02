@@ -134,22 +134,7 @@ func (a *App) dirHeaderGlassBackground(c *ui.Context, key string, height float32
 
 func (a *App) fileListHeaderGlassBackground(c *ui.Context, key string, height float32) {
 	p := a.palette
-	prefs := c.Preferences()
-
-	blur := ui.Box(c.Key(key + ":blur")).Absolute().Top(0).Left(0).Right(0).Height(height).PassThrough()
-	if prefs.ReduceTransparency {
-		blur.Background(p.BgCanvas)
-		return
-	}
-	blur.Material(glass.Blur{
-		Radius: 5,
-	})
-	tintAlpha := dirPaneTintBottomLight
-	if p.Dark {
-		tintAlpha = dirPaneTintBottomDark
-	}
-	tint := ui.Box(c.Key(key + ":tint")).Absolute().Top(0).Left(0).Right(0).Height(height).PassThrough()
-	tint.Background(p.BgCanvas.Alpha(tintAlpha))
+	ui.Box(c.Key(key + ":solid")).Absolute().Top(0).Left(0).Right(0).Height(height).Background(p.BgCanvas).PassThrough()
 }
 
 func (a *App) viewFeatureNavGroup(c *ui.Context, t *Tab) ui.Element {

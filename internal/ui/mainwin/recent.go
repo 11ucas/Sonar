@@ -76,6 +76,9 @@ func tabCurrentHistoryEntry(t *Tab) string {
 	if t == nil {
 		return ""
 	}
+	if t.Onboarding {
+		return onboardingHistoryEntry
+	}
 	if t.trashView() {
 		return trashHistoryEntry
 	}
@@ -168,6 +171,7 @@ func (a *App) prepareRecentTab(t *Tab, subTab recent.TabKind) {
 	if t == nil {
 		return
 	}
+	a.clearOnboardingState(t)
 	a.clearWorkspaceContext(t)
 	t.clearPendingAutoPreview()
 	t.clearDoubleClickSuppress()

@@ -1,6 +1,8 @@
 package mainwin
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -14,22 +16,24 @@ func TestSettingsLayoutStaysInContentPaneAndKeepsSidebarFixed(t *testing.T) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
-	homeBefore, ok := tt.Find("Home")
+	tabTitle := app.tabDisplayTitle(app.curTab())
+	tabInfo, ok := tt.AccessByRole(ui.RoleButton, tabTitle)
 	if !ok {
-		t.Fatal("expected Home row in the app sidebar")
+		t.Fatal("expected browser tab row in the app sidebar")
 	}
+	homeBefore := tabInfo.Bounds
 
 	app.OpenSettingsModal(SettingsTabGeneral)
 	tt.Frame()
 	tt.Advance(80 * time.Millisecond)
 	tt.Frame()
 
-	homeMid, ok := tt.Find("Home")
+	tabMid, ok := tt.AccessByRole(ui.RoleButton, tabTitle)
 	if !ok {
 		t.Fatal("app sidebar disappeared during the settings enter transition")
 	}
-	if homeMid.X != homeBefore.X || homeMid.Y != homeBefore.Y {
-		t.Fatalf("app sidebar moved during settings enter: home %+v -> %+v", homeBefore, homeMid)
+	if tabMid.Bounds.X != homeBefore.X || tabMid.Bounds.Y != homeBefore.Y {
+		t.Fatalf("app sidebar moved during settings enter: tab %+v -> %+v", homeBefore, tabMid.Bounds)
 	}
 
 	tt.Advance(300 * time.Millisecond)
@@ -38,12 +42,12 @@ func TestSettingsLayoutStaysInContentPaneAndKeepsSidebarFixed(t *testing.T) {
 		t.Fatalf("settings transition did not settle, progress=%v", app.settingsPageProgress)
 	}
 
-	homeOpen, ok := tt.Find("Home")
+	tabOpen, ok := tt.AccessByRole(ui.RoleButton, tabTitle)
 	if !ok {
 		t.Fatal("app sidebar should remain visible while Settings is open")
 	}
-	if homeOpen.X != homeBefore.X || homeOpen.Y != homeBefore.Y {
-		t.Fatalf("app sidebar moved after settings settled: home %+v -> %+v", homeBefore, homeOpen)
+	if tabOpen.Bounds.X != homeBefore.X || tabOpen.Bounds.Y != homeBefore.Y {
+		t.Fatalf("app sidebar moved after settings settled: tab %+v -> %+v", homeBefore, tabOpen.Bounds)
 	}
 
 	// The settings menu and detail header must both begin to the right of the
@@ -61,13 +65,15 @@ func TestSettingsLayoutStaysInContentPaneAndKeepsSidebarFixed(t *testing.T) {
 	}
 	// The whole two-column settings block is centered in the content pane and
 	// capped at settingsLayoutMaxWidth, so it must not hug the app sidebar.
+	// The content panel is inset 5px with a 1px border on each side.
+	const contentPanelInset = float32(5 + 1)
 	contentW := float32(1440) - app.sidebarRenderedSpan
-	innerW := contentW - 2*settingsOuterGutter
+	innerW := contentW - 2*contentPanelInset - 2*settingsOuterGutter
 	layoutW := innerW
 	if layoutW > settingsLayoutMaxWidth {
 		layoutW = settingsLayoutMaxWidth
 	}
-	expectedLayoutLeft := app.sidebarRenderedSpan + settingsOuterGutter + (innerW-layoutW)/2
+	expectedLayoutLeft := app.sidebarRenderedSpan + contentPanelInset + settingsOuterGutter + (innerW-layoutW)/2
 	expectedBackX := expectedLayoutLeft + 12
 	if delta := back.Bounds.X - expectedBackX; delta < -2 || delta > 2 {
 		t.Fatalf("settings block is not centered/capped in content: back.X=%v expected~%v (layoutLeft=%v width=%v)",
@@ -188,9 +194,19 @@ func TestSettingsCompactMenuAndEscapeLayering(t *testing.T) {
 }
 
 func TestSettingsFixedSidebarNavigationToggleAndCollapse(t *testing.T) {
-	app, _, _ := newMotionTestApp(t)
+	app, tt, tmp := newMotionTestApp(t)
 	app.SetChromePlatform("darwin")
-	tt := ui.NewTester(app.View, 1200, 760)
+	docsDir := filepath.Join(tmp, "docs")
+	if err := os.MkdirAll(docsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app.openNewTab()
+	tt.Frame()
+	secondTab := app.curTab()
+	app.navigateTo(secondTab, secondTab.HostID, docsDir, "")
+	tt.Frame()
+	pane := app.activeDirPane()
+	app.switchDirTab(pane.ID, 0)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
@@ -229,8 +245,8 @@ func TestSettingsFixedSidebarNavigationToggleAndCollapse(t *testing.T) {
 	if collapsedBack.Bounds.X >= baseBack.Bounds.X-40 {
 		t.Fatalf("settings content should expand left after sidebar collapse: before=%v after=%v", baseBack.Bounds, collapsedBack.Bounds)
 	}
-	if tt.HasText("Home") {
-		t.Fatal("collapsed sidebar row Home should be hidden")
+	if _, ok := tt.AccessByRole(ui.RoleButton, "docs"); ok {
+		t.Fatal("collapsed sidebar tab row docs should be hidden")
 	}
 
 	// Expand again via Cmd+B; Settings remains open and sidebar is fixed back.
@@ -246,8 +262,8 @@ func TestSettingsFixedSidebarNavigationToggleAndCollapse(t *testing.T) {
 	}
 
 	// Clicking a fixed-sidebar destination dismisses Settings and navigates.
-	if err := tt.Click("Home"); err != nil {
-		t.Fatalf("click Home in fixed sidebar: %v", err)
+	if err := tt.Click("docs"); err != nil {
+		t.Fatalf("click docs in fixed sidebar: %v", err)
 	}
 	tt.Frame()
 	if app.settingsOpen {
@@ -258,7 +274,7 @@ func TestSettingsFixedSidebarNavigationToggleAndCollapse(t *testing.T) {
 	if app.settingsPageProgress != 0 || tt.HasText(app.t("settings.back")) {
 		t.Fatalf("workspace did not return after sidebar navigation: progress=%v texts=%q", app.settingsPageProgress, tt.Texts())
 	}
-	if app.curTab() == nil || app.curTab().Dir != app.homeDir {
-		t.Fatalf("Home navigation did not take effect after closing Settings: dir=%v home=%q", app.curTab(), app.homeDir)
+	if app.curTab() == nil || app.curTab().Dir != docsDir {
+		t.Fatalf("sidebar tab navigation did not take effect after closing Settings: tab=%v want dir=%q", app.curTab(), docsDir)
 	}
 }

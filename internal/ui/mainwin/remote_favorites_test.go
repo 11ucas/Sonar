@@ -136,17 +136,18 @@ func TestSidebarRemoteFavoritesGlobalCrossOSLabelsAndWindowsPaths(t *testing.T) 
 	app.SetChromePlatform("windows")
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 
 	if !tt.HasText("LocalOnlyFolder") {
-		t.Fatal("expected local favorite in global Favorites")
+		t.Fatal("expected local favorite in global Onboarding Favorites")
 	}
 	for _, want := range []string{"ClientWork", "应用程序", "RepoA", "文档", "图片"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected global Favorites to include remote favorite %q; texts=%v", want, tt.Texts())
 		}
 	}
-	if !tt.HasText("远程主机 · MacBook") || !tt.HasText("远程主机 · WinPC") {
-		t.Fatalf("expected remote favorite markers to carry host tooltips; texts=%v", tt.Texts())
+	if !tt.HasText("MacBook · 在线") || !tt.HasText("WinPC · 在线") {
+		t.Fatalf("expected remote favorite cards to show host name and online status; texts=%v", tt.Texts())
 	}
 	if emptyFavs, _ := app.favoritesForSidebarHost(emptyRemote.id); len(emptyFavs) != 0 {
 		t.Fatalf("explicitly empty daemon favorites should add no rows: %+v", emptyFavs)
@@ -166,6 +167,7 @@ func TestSidebarRemoteFavoritesGlobalCrossOSLabelsAndWindowsPaths(t *testing.T) 
 	if app.curTab().HostID != macRemote.id || app.curTab().Dir != "/Users/alice/ClientWork" {
 		t.Fatalf("unexpected mac favorite location: host=%q dir=%q", app.curTab().HostID, app.curTab().Dir)
 	}
+	openOnboardingForTest(t, app, tt)
 	if !tt.HasText("LocalOnlyFolder") {
 		t.Fatal("global Favorites should keep local entries visible on remote paths")
 	}
@@ -195,6 +197,7 @@ func TestSidebarRemoteFavoritesGlobalCrossOSLabelsAndWindowsPaths(t *testing.T) 
 		t.Fatalf("unexpected Windows breadcrumbs: %+v", crumbs)
 	}
 
+	openOnboardingForTest(t, app, tt)
 	if err := tt.Click("RepoA"); err != nil {
 		t.Fatalf("click Windows custom RepoA: %v", err)
 	}
@@ -292,11 +295,26 @@ func TestSidebarRemoteFavoritesLiveRefreshAndOfflineFallback(t *testing.T) {
 
 	app.SelectDevice(dp.HostID(), remoteHome)
 	tt.Frame()
+	remoteTab := app.curTab()
+	openOnboardingForTest(t, app, tt)
+	onboardingTab := app.curTab()
 	if !tt.HasText("AlphaBox") || tt.HasText("BetaBox") {
 		t.Fatal("expected initial synced remote favorite AlphaBox in global Favorites")
 	}
+	pane := app.activeDirPane()
+	switchTo := func(tab *Tab) {
+		t.Helper()
+		for i, t := range pane.Tabs {
+			if t == tab {
+				app.switchDirTab(pane.ID, i)
+				tt.Frame()
+				return
+			}
+		}
+		t.Fatal("tab not found in active pane")
+	}
 
-	// Update remote favorites and trigger manual tab refresh.
+	// Update remote favorites and trigger manual tab refresh on the remote tab.
 	favMu.Lock()
 	remoteFavs = []provider.Favorite{
 		{Kind: FavKindHome, Label: "Home", Path: remoteHome},
@@ -304,24 +322,37 @@ func TestSidebarRemoteFavoritesLiveRefreshAndOfflineFallback(t *testing.T) {
 	}
 	favMu.Unlock()
 
+	switchTo(remoteTab)
 	app.reloadVisibleTabs()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Frame()
-		if tt.HasText("BetaBox") && !tt.HasText("AlphaBox") {
+		favs, _ := app.favoritesForSidebarHost(dp.HostID())
+		hasBeta, hasAlpha := false, false
+		for _, f := range favs {
+			if f.Path == dirBeta {
+				hasBeta = true
+			}
+			if f.Path == dirAlpha {
+				hasAlpha = true
+			}
+		}
+		if hasBeta && !hasAlpha {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	switchTo(onboardingTab)
 	if !tt.HasText("BetaBox") || tt.HasText("AlphaBox") {
 		t.Fatal("expected global Favorites to refresh to BetaBox after remote update")
 	}
 
 	// Shut down remote daemon; global Favorites must still display cached BetaBox.
+	switchTo(remoteTab)
 	_ = srv.Close()
 	app.reloadVisibleTabs()
 	time.Sleep(80 * time.Millisecond)
-	tt.Frame()
+	switchTo(onboardingTab)
 	if !tt.HasText("BetaBox") {
 		t.Fatal("expected offline remote host to keep showing last cached favorite BetaBox")
 	}

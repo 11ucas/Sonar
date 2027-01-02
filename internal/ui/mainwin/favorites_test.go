@@ -227,8 +227,9 @@ func TestFavoritesCustomCRUDAndMultiWindowSync(t *testing.T) {
 
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
-	if !tt.HasText("No favorites") || !tt.HasText("Reset Defaults") {
-		t.Fatalf("expected empty favorites fallback UI to render")
+	openOnboardingForTest(t, app, tt)
+	if !tt.HasText("No favorites") {
+		t.Fatalf("expected empty favorites fallback UI to render on Onboarding")
 	}
 
 	// 4. Re-adding Documents infers built-in kind "documents".
@@ -278,11 +279,13 @@ func TestFavoritesPlatformLabelsUI(t *testing.T) {
 	defer app.Close()
 
 	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 
 	app.SetChromePlatform("darwin")
 	tt.Frame()
 	if !tt.HasText("文稿") {
-		t.Fatalf("expected macOS ZH sidebar to render '文稿'")
+		t.Fatalf("expected macOS ZH Onboarding favorites to render '文稿'")
 	}
 
 	app.SetChromePlatform("windows")

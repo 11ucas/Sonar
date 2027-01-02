@@ -172,16 +172,12 @@ func (a *App) viewPreviewArea(c *ui.Context, dirTab *Tab) {
 	p := a.palette
 	prefs := c.Preferences()
 
+	_ = prefs
 	outer := ui.Column(c.Key(fmt.Sprintf("preview-area:%d", dirTab.ID))).Fill().
-		Padding(dirPaneTabsHeaderHeight+previewCardInset, previewCardInset, previewCardInset, previewCardInset).Background(p.BgCanvas)
+		Padding(dirPaneTabsHeaderHeight, 0, 0, 0).Background(p.BgCanvas).
+		BorderWidth(0, 0, 0, 1).BorderColor(p.BorderSubtle)
 	outer.Children(func() {
-		border := p.BorderDefault
-		if prefs.HighContrast {
-			border = p.BorderStrong
-		}
-		card := ui.Column(c.Key(fmt.Sprintf("preview-card:%d", dirTab.ID))).Fill().
-			Radius(previewCardRadius).Clip().
-			Material(previewCardMaterial(p)).Border(1, border)
+		card := ui.Column(c.Key(fmt.Sprintf("preview-card:%d", dirTab.ID))).Fill().Clip().Background(p.BgCanvas)
 		card.Children(func() {
 			a.viewPreviewNode(c, dirTab, dirTab.PreviewRoot)
 		})
@@ -235,20 +231,40 @@ func (a *App) viewPreviewPaneLeaf(c *ui.Context, dirTab *Tab, pane *PreviewPane)
 			ui.Box(c).FillWidth().Height(2).Background(barCol)
 		}
 
-		// 1. Uniform Per-Pane Preview Tab Bar (34px total height across all split panes)
+		// 1. Uniform Per-Pane Preview Tab Bar
 		a.viewPreviewTabBar(c, dirTab, pane, isFocused, leafCount)
-
-		// 2. Unified native toolbar: one compact row, with low-frequency actions on demand.
-		// Readonly data-display, archive, image, native, and metadata-only folder/archive
-		// previews have no top toolbar. Native Excel keeps the readonly floating action
-		// group and also shows its plugin toolbar (filter/freeze/metrics).
-		if act != nil && act.Plan.Entry.Path != "" {
+		if act == nil {
+			emptyBar := ui.Row(c.Key("preview-empty-toolbar")).FillWidth().Height(34).PaddingX(8).AlignItems(ui.Center).Gap(2).
+				BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
+			emptyBar.Children(func() {
+				seg := ui.Row(c).Height(26).Padding(2).Gap(1).Radius(6).Background(p.BgInput).AlignItems(ui.Center).Opacity(0.42)
+				seg.Children(func() {
+					ui.Icon(c, theme.IconEye).Size(14, 14).TextColor(p.TextMuted).Margin(0, 6, 0, 6)
+					ui.Icon(c, theme.IconEdit).Size(14, 14).TextColor(p.TextMuted).Margin(0, 6, 0, 6)
+				})
+				ui.Spacer(c)
+				ui.Icon(c, theme.IconInfo).Size(15, 15).TextColor(p.TextMuted).Margin(0, 5, 0, 5).Opacity(0.35)
+				ui.Icon(c, theme.IconExternal).Size(15, 15).TextColor(p.TextMuted).Margin(0, 5, 0, 5).Opacity(0.35)
+				ui.Icon(c, theme.IconMore).Size(15, 15).TextColor(p.TextSecondary).Margin(0, 5, 0, 5)
+			})
+			empty := ui.Column(c.Key("preview-empty")).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Gap(4).Padding(0, 0, 46, 0)
+			empty.Children(func() {
+				orb := ui.Box(c).Size(46, 46).Radius(13).Background(p.BgInput).AlignItems(ui.Center).Justify(ui.Center).Margin(0, 0, 8, 0)
+				orb.Children(func() {
+					ui.Icon(c, theme.IconEye).Size(20, 20).TextColor(p.TextMuted)
+				})
+				ui.Text(c, a.t("preview.empty_select_title")).FontSize(13).TextColor(p.TextSecondary)
+				ui.Text(c, a.t("preview.empty_select_sub")).FontSize(11.5).TextColor(p.TextMuted)
+			})
+			return
+		}
+		// 2. Unified native toolbar
+		if act.Plan.Entry.Path != "" {
 			if !a.previewTabIsMetadataOnly(act) && (!a.previewUsesFloatingActions(act) || ((act.Plan.Kind == preview.KindNativeTable || act.Plan.Kind == preview.KindNativeExcel || act.Plan.Kind == preview.KindNativeWord) && !act.ShowInspector)) {
 				a.viewPreviewUnifiedToolbar(c, dirTab, pane, act)
 			}
 		}
-
-		// 3. Preview Content Area with 4-edge (25%) split & center (50%) new-tab Drop Zones
+		// 3. Preview Content Area with drop zones
 		a.viewPreviewContentWithDropZones(c, dirTab, pane, act)
 	})
 	if col.Clicked() {
@@ -266,21 +282,18 @@ func previewCardMaterial(p theme.Palette) glass.Glass {
 }
 
 func previewChromeBackground(c *ui.Context, p theme.Palette) ui.Color {
-	if c.Preferences().ReduceTransparency {
-		return p.BgSidebar
-	}
-	return p.BgSidebar.Alpha(0.55)
+	return p.BgCanvas
 }
 
 func (a *App) viewPreviewTabBar(c *ui.Context, dirTab *Tab, pane *PreviewPane, isFocused bool, leafCount int) {
 	p := a.palette
-	barH := float32(34)
+	barH := float32(36)
 	if leafCount > 1 {
-		barH = 32 // account for 2px top focus accent bar
+		barH = 34 // account for 2px top focus accent bar
 	}
 
 	bar := ui.Row(c).FillWidth().Height(barH).Padding(0, 8, 0, 8).
-		AlignItems(ui.Center).Gap(4).
+		AlignItems(ui.Center).Gap(2).
 		Background(previewChromeBackground(c, p)).BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
 
 	_, fileOverBar := ui.DragOver[DragPayload](bar)
@@ -316,8 +329,8 @@ func (a *App) viewPreviewTabBar(c *ui.Context, dirTab *Tab, pane *PreviewPane, i
 
 func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab, idx int, isAct bool, isPaneFocused bool, leafCount int) {
 	p := a.palette
-	pill := ui.Row(c.Key(pt.ID)).Height(24).MaxWidth(176).Padding(0, 9, 0, 9).Gap(5).
-		AlignItems(ui.Center).Radius(99).Clip().Cursor(ui.CursorPointer).
+	pill := ui.Row(c.Key(pt.ID)).Height(26).MaxWidth(176).Padding(0, 8, 0, 8).Gap(5).
+		AlignItems(ui.Center).Radius(6).Clip().Cursor(ui.CursorPointer).
 		Drag(PreviewTabDragPayload{PaneID: pane.ID, TabID: pt.ID})
 	pillTip := pt.Path
 	if pt.DisplayTooltip != "" {
@@ -332,19 +345,16 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 
 	fg := p.TextSecondary
 	bg := ui.Color{}
-	borderCol := ui.Color{}
 	if isAct {
 		fg = p.TextPrimary
-		bg = p.BgCanvas
-		borderCol = p.BorderSubtle
-		if isPaneFocused && leafCount > 1 {
-			borderCol = p.BorderDefault
-		}
+		bg = p.BgActive
 	} else if pillHovered {
 		fg = p.TextPrimary
 		bg = p.BgHover
 	}
-	pill.Background(bg).Border(1, borderCol)
+	_ = isPaneFocused
+	_ = leafCount
+	pill.Background(bg)
 
 	// Drop on an existing tab pill: reorder in same pane or insert before this tab
 	_, fileOverPill := ui.DragOver[DragPayload](pill)

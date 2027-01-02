@@ -148,11 +148,12 @@ func TestNativeTagSidebarColumnAndCollectionPage(t *testing.T) {
 	}
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 	if len(app.nativeTags) != 1 || app.nativeTags[0].Name != "Work" || app.nativeTags[0].Count != 2 {
-		t.Fatalf("unexpected sidebar tags: %+v", app.nativeTags)
+		t.Fatalf("unexpected onboarding tags: %+v", app.nativeTags)
 	}
-	if !tt.HasText("Known tags") || !tt.HasText("#Work") {
-		t.Fatalf("expected Tags sidebar section and tag row to render")
+	if !tt.HasText(app.t("onboarding.tags")) || !tt.HasText("#Work") {
+		t.Fatalf("expected Tags card and tag chip to render on Onboarding")
 	}
 
 	native, extra, color, ok := app.entryNativeTagDisplay(provider.Entry{
@@ -504,8 +505,9 @@ func TestNativeTagSidebarStaysLocalOnRemoteHost(t *testing.T) {
 	eng.Registry.Register(host)
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
-	if !tt.HasText("Known tags") || !tt.HasText("#Work") {
-		t.Fatal("expected local native tag sidebar")
+	openOnboardingForTest(t, app, tt)
+	if !tt.HasText(app.t("onboarding.tags")) || !tt.HasText("#Work") {
+		t.Fatal("expected local native tag chips on Onboarding")
 	}
 
 	app.SelectDevice(host.id, host.homeDir)
@@ -513,8 +515,9 @@ func TestNativeTagSidebarStaysLocalOnRemoteHost(t *testing.T) {
 	if app.curTab().HostID != host.id {
 		t.Fatalf("expected remote tab, got %s", app.curTab().HostID)
 	}
+	openOnboardingForTest(t, app, tt)
 	if !tt.HasText("#Work") {
-		t.Fatal("local native tag sidebar should stay visible on remote host")
+		t.Fatal("local native tag chips should stay visible on remote host")
 	}
 	if err := tt.Click("#Work"); err != nil {
 		t.Fatalf("click local tag from remote host: %v", err)

@@ -101,8 +101,9 @@ func TestSettingsAppResourcesEnableConfirmAndDisableFlow(t *testing.T) {
 	app.CloseSettingsModal()
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
+	openOnboardingForTest(t, app, tt)
 	if !tt.HasText("微信") {
-		t.Fatalf("sidebar should show WeChat after enabling; texts=%q", tt.Texts())
+		t.Fatalf("Onboarding should show WeChat after enabling; texts=%q", tt.Texts())
 	}
 
 	// Disabling is immediate, clears discovery, and hides the sidebar entry.
@@ -128,7 +129,16 @@ func TestSettingsAppResourcesEnableConfirmAndDisableFlow(t *testing.T) {
 	app.CloseSettingsModal()
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	if tt.HasText("微信") || app.appResourcesSectionVisible() {
-		t.Fatalf("sidebar WeChat entry should disappear after disabling; texts=%q", tt.Texts())
+	if app.appResourcesSectionVisible() || tt.HasText("已开启") {
+		t.Fatalf("Onboarding WeChat location entry should disappear after disabling; texts=%q", tt.Texts())
+	}
+	weChatLabels := 0
+	for _, txt := range tt.Texts() {
+		if strings.TrimSpace(txt) == "微信" {
+			weChatLabels++
+		}
+	}
+	if weChatLabels != 1 || !tt.HasText(app.t("onboarding.disabled")) {
+		t.Fatalf("expected only the disabled App Resources card to mention WeChat; texts=%q", tt.Texts())
 	}
 }

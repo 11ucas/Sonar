@@ -78,13 +78,14 @@ func TestSidebarStaysGlobalAcrossRemoteHostNavigation(t *testing.T) {
 	app, _, _, sshHost, daemonHost, localFavorite := newGlobalSidebarTestApp(t, nil)
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 
 	if !tt.HasText("LOCAL-ONLY") {
-		t.Fatal("expected local favorites in sidebar")
+		t.Fatal("expected local favorites in Onboarding")
 	}
 	for _, want := range []string{"linux-box", "nas"} {
 		if !tt.HasText(want) {
-			t.Fatalf("expected remote devices in Locations: %q", want)
+			t.Fatalf("expected remote devices in Onboarding Locations: %q", want)
 		}
 	}
 	if tt.HasText("This Machine") || tt.HasText("AI Categories") {
@@ -98,24 +99,27 @@ func TestSidebarStaysGlobalAcrossRemoteHostNavigation(t *testing.T) {
 	if app.curTab().HostID != sshHost.id || app.curTab().Dir != sshHost.homeDir {
 		t.Fatalf("expected current tab on ssh host, got %s:%s", app.curTab().HostID, app.curTab().Dir)
 	}
-	for _, want := range []string{"LOCAL-ONLY", "Favorites", "Workspaces", "Locations & Devices", "linux-box", "nas"} {
-		if !tt.HasText(want) {
-			t.Fatalf("global sidebar should keep showing %q while viewing remote directory", want)
-		}
-	}
-	if got := strings.Count(strings.Join(tt.Texts(), "\n"), "linux-box"); got < 2 {
-		t.Fatalf("expected sidebar row plus path host badge for linux-box, count=%d", got)
-	}
 	if app.WindowTitle() != "Sonar" {
 		t.Fatalf("window title should stay neutral for remote folders, got %q", app.WindowTitle())
 	}
+	if got := strings.Count(strings.Join(tt.Texts(), "\n"), "linux-box"); got < 1 {
+		t.Fatalf("expected path host badge for linux-box, count=%d", got)
+	}
 
-	// Connection type/route labels are not shown inline on the device row.
+	// Onboarding stays global while a separate remote directory tab exists.
+	openOnboardingForTest(t, app, tt)
+	for _, want := range []string{"LOCAL-ONLY", "Favorites", "Workspaces", "Locations & Devices", "linux-box", "nas"} {
+		if !tt.HasText(want) {
+			t.Fatalf("global Onboarding should keep showing %q while viewing remote directory", want)
+		}
+	}
+
+	// Connection route details are not shown inline on the device card.
 	tt.Move(900, 600)
 	tt.Frame()
-	for _, hidden := range []string{app.t("device.ssh_badge"), app.t("device.connect_badge"), app.t("settings.path_relay"), app.t("settings.path_lan")} {
+	for _, hidden := range []string{app.t("settings.path_relay"), app.t("settings.path_lan")} {
 		if tt.HasText(hidden) {
-			t.Fatalf("connection badge %q should only appear in the hover popover; texts=%v", hidden, tt.Texts())
+			t.Fatalf("connection route %q should only appear in the hover popover; texts=%v", hidden, tt.Texts())
 		}
 	}
 
@@ -124,8 +128,12 @@ func TestSidebarStaysGlobalAcrossRemoteHostNavigation(t *testing.T) {
 		t.Fatalf("click second remote device: %v", err)
 	}
 	tt.Frame()
-	if app.curTab().HostID != daemonHost.id || !tt.HasText("LOCAL-ONLY") || !tt.HasText(sshHost.name) {
-		t.Fatalf("expected daemon navigation without sidebar swap, host=%s", app.curTab().HostID)
+	if app.curTab().HostID != daemonHost.id {
+		t.Fatalf("expected daemon navigation, host=%s", app.curTab().HostID)
+	}
+	openOnboardingForTest(t, app, tt)
+	if !tt.HasText("LOCAL-ONLY") || !tt.HasText(sshHost.name) {
+		t.Fatalf("expected daemon navigation without losing global Onboarding content; texts=%v", tt.Texts())
 	}
 
 	if err := tt.Click("LOCAL-ONLY"); err != nil {
@@ -135,8 +143,9 @@ func TestSidebarStaysGlobalAcrossRemoteHostNavigation(t *testing.T) {
 	if app.curTab().HostID != provider.LocalHostID || !samePathForHost(provider.LocalHostID, app.curTab().Dir, localFavorite) {
 		t.Fatalf("local favorite should navigate back locally, got %s:%s", app.curTab().HostID, app.curTab().Dir)
 	}
+	openOnboardingForTest(t, app, tt)
 	if !tt.HasText("LOCAL-ONLY") || !tt.HasText("linux-box") {
-		t.Fatal("global sidebar should remain stable after returning local")
+		t.Fatal("global Onboarding should remain stable after returning local")
 	}
 }
 
@@ -150,6 +159,7 @@ func TestWorkspaceRemoteMemberKeepsSidebarAndShowsPathBadge(t *testing.T) {
 	app, _, _, sshHost, _, _ := newGlobalSidebarTestApp(t, ws)
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 
 	if err := tt.Click("RemoteWS"); err != nil {
 		t.Fatalf("open workspace: %v", err)
@@ -164,19 +174,22 @@ func TestWorkspaceRemoteMemberKeepsSidebarAndShowsPathBadge(t *testing.T) {
 	if tab.HostID != sshHost.id || !tab.workspaceCtxValid() {
 		t.Fatalf("expected remote workspace member context, got host=%s dir=%s ctx=%q", tab.HostID, tab.Dir, tab.WorkspaceCtxID)
 	}
-	for _, want := range []string{"LOCAL-ONLY", "RemoteWS", "Projects", "linux-box", "nas", "Locations & Devices"} {
+	for _, want := range []string{"Projects", "linux-box"} {
 		if !tt.HasText(want) {
-			t.Fatalf("expected sidebar to stay global inside remote workspace member; missing %q", want)
+			t.Fatalf("expected remote workspace member view to show %q; texts=%v", want, tt.Texts())
 		}
 	}
 	if !app.tabShowsPathHostBadge(tab) {
 		t.Fatal("remote workspace member should expose host badge in path bar")
 	}
 	beforeBadge := strings.Count(strings.Join(tt.Texts(), "\n"), sshHost.name)
+	if beforeBadge < 1 {
+		t.Fatalf("remote workspace member breadcrumb missing device badge (count=%d)", beforeBadge)
+	}
 	app.ensureFeatureTabExpanded(app.activeDirPane(), tab)
 	tt.Frame()
-	if afterBadge := strings.Count(strings.Join(tt.Texts(), "\n"), sshHost.name); afterBadge <= beforeBadge {
-		t.Fatalf("remote workspace member breadcrumb missing device badge (before=%d after=%d)", beforeBadge, afterBadge)
+	if afterBadge := strings.Count(strings.Join(tt.Texts(), "\n"), sshHost.name); afterBadge < 1 {
+		t.Fatalf("remote workspace member breadcrumb missing device badge after expand (count=%d)", afterBadge)
 	}
 	app.collapseFeatureTab(app.activeDirPane())
 	tt.Frame()
@@ -184,13 +197,19 @@ func TestWorkspaceRemoteMemberKeepsSidebarAndShowsPathBadge(t *testing.T) {
 		t.Fatalf("workspace window title = %q, want workspace name", title)
 	}
 
+	openOnboardingForTest(t, app, tt)
+	for _, want := range []string{"LOCAL-ONLY", "RemoteWS", "linux-box", "nas", "Locations & Devices"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected global Onboarding to stay visible inside remote workspace member; missing %q", want)
+		}
+	}
 	if err := tt.Click("LOCAL-ONLY"); err != nil {
 		t.Fatalf("leave workspace via local favorite: %v", err)
 	}
 	tt.Frame()
 	tab = app.curTab()
 	if tab.HostID != provider.LocalHostID || tab.WorkspaceCtxID != "" {
-		t.Fatalf("expected sidebar location navigation to clear workspace context, host=%s ctx=%q", tab.HostID, tab.WorkspaceCtxID)
+		t.Fatalf("expected Onboarding location navigation to clear workspace context, host=%s ctx=%q", tab.HostID, tab.WorkspaceCtxID)
 	}
 }
 
@@ -234,6 +253,7 @@ func TestSidebarRemoteDeviceContextMenuAndGlobalFavoriteAdd(t *testing.T) {
 	app.favoriteAsyncFn = func(fn func()) { fn() }
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 
 	if err := tt.RightClick("linux-box"); err != nil {
 		t.Fatalf("right-click remote location: %v", err)
@@ -267,14 +287,14 @@ func TestSidebarRemoteDeviceContextMenuAndGlobalFavoriteAdd(t *testing.T) {
 	}
 
 	// Adding a remote favorite puts it in the global Favorites section above,
-	// with the remote host tooltip marker attached.
+	// labeled with its host and online status.
 	app.addFavoriteForHost(sshHost.id, "/home/ops/OnlyFavorite")
-	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 	if !tt.HasText("OnlyFavorite") {
 		t.Fatalf("expected remote favorite in global Favorites; texts=%v", tt.Texts())
 	}
-	if !tt.HasText(app.tf("sidebar.favorite_remote_tip", sshHost.name)) {
-		t.Fatalf("expected remote favorite marker tooltip for %q; texts=%v", sshHost.name, tt.Texts())
+	if !tt.HasText(sshHost.name + " · " + app.t("device.online")) {
+		t.Fatalf("expected remote favorite host status label for %q; texts=%v", sshHost.name, tt.Texts())
 	}
 }
 
@@ -293,12 +313,15 @@ func TestPathBarShowsRemoteHostBadge(t *testing.T) {
 	app.navigateSidebarLocation(app.curTab(), sshHost.id, sshHost.homeDir)
 	tt.Frame()
 	collapsedCount := countName()
+	if collapsedCount < 1 {
+		t.Fatalf("breadcrumb should render host badge with %q immediately (count=%d)", sshHost.name, collapsedCount)
+	}
 	app.ensureFeatureTabExpanded(app.activeDirPane(), app.curTab())
 	tt.Frame()
 	if !app.tabShowsPathHostBadge(app.curTab()) {
 		t.Fatal("remote directory should show path host badge")
 	}
-	if expandedCount := countName(); expandedCount <= collapsedCount {
-		t.Fatalf("expanded breadcrumb should render host badge with %q (before=%d after=%d)", sshHost.name, collapsedCount, expandedCount)
+	if expandedCount := countName(); expandedCount < 1 {
+		t.Fatalf("breadcrumb should keep rendering host badge with %q after expand (count=%d)", sshHost.name, expandedCount)
 	}
 }

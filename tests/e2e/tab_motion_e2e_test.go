@@ -14,10 +14,11 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// TestE2ETabAddCloseCapsuleMotion exercises the real top-bar controls: a new
-// tab unfolds from the plus button, schedules motion frames, and closing the
-// active tab folds it away while leaving exactly one live tab behind.
-func TestE2ETabAddCloseCapsuleMotion(t *testing.T) {
+// TestE2ESidebarTabLifecycle exercises the new sidebar tab model: Cmd+T opens
+// an Onboarding tab, closing the active tab returns to the directory tab, and
+// closing the last remaining tab resets it to Onboarding instead of closing
+// the window.
+func TestE2ESidebarTabLifecycle(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Default()
 	cfg.Language = i18n.LangEN
@@ -40,56 +41,45 @@ func TestE2ETabAddCloseCapsuleMotion(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	waitFrames := func() {
 		t.Helper()
-		for step := 0; step < 10; step++ {
+		for step := 0; step < 4; step++ {
 			tt.Frame()
-			tt.Advance(60 * time.Millisecond)
+			tt.Advance(50 * time.Millisecond)
 		}
 		tt.Frame()
 	}
-	countCloseButtons := func() int {
-		n := 0
-		for _, info := range tt.AccessAll() {
-			if info.Role == ui.RoleButton && info.Name == "Close Tab" {
-				n++
-			}
-		}
-		return n
-	}
 
 	tt.Frame()
 	waitFrames()
-	if got := countCloseButtons(); got != 0 {
-		t.Fatalf("single initial tab should not expose close buttons, got %d", got)
+	if tt.HasText("Favorites") {
+		t.Fatal("sidebar content should live on Onboarding, not the browsing tab")
 	}
-
-	addBtn, ok := tt.AccessByRole(ui.RoleButton, "New Tab (⌘T)")
+	addBtn, ok := tt.AccessByRole(ui.RoleButton, "New Tab")
 	if !ok {
-		t.Fatalf("new tab button missing: %v", tt.Texts())
+		t.Fatalf("sidebar new tab button missing: %v", tt.Texts())
 	}
-	plusX := addBtn.Bounds.X
 	tt.ClickAt(addBtn.Bounds.X+addBtn.Bounds.W/2, addBtn.Bounds.Y+addBtn.Bounds.H/2)
-	tt.Frame()
-	if !tt.FramePending() {
-		t.Fatal("adding a tab did not schedule capsule motion frames")
-	}
-	if got := countCloseButtons(); got != 2 {
-		t.Fatalf("new tab was not added logically on click, close buttons=%d", got)
-	}
-	if plusAfter, ok := tt.AccessByRole(ui.RoleButton, "New Tab (⌘T)"); !ok || plusAfter.Bounds.X != plusX {
-		t.Fatalf("plus button jumped on the first unfold frame: %.2f -> %.2f", plusX, plusAfter.Bounds.X)
-	}
 	waitFrames()
+	if !tt.HasText("Favorites") || !tt.HasText("Locations & Devices") {
+		t.Fatalf("expected Onboarding page after opening a new tab, texts=%v", tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "New Tab"); !ok {
+		t.Fatal("new tab should be listed in sidebar")
+	}
 
+	// Cmd+W closes the Onboarding tab and reveals the directory tab again.
 	tt.Key(ui.Cmd, ui.KeyW)
-	tt.Frame()
-	if !tt.FramePending() {
-		t.Fatal("closing the active tab did not schedule capsule motion frames")
-	}
-	if got := countCloseButtons(); got != 0 {
-		t.Fatalf("closed tab should be logically gone immediately, close buttons=%d", got)
-	}
 	waitFrames()
-	if got := countCloseButtons(); got != 0 {
-		t.Fatalf("last remaining tab should have no close button after settle, got %d", got)
+	if tt.HasText("Recently Added") {
+		t.Fatal("expected Onboarding tab to close")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "New Tab"); !ok {
+		t.Fatal("expected original directory tab to remain")
+	}
+
+	// Closing the last remaining tab resets it to Onboarding (window stays open).
+	tt.Key(ui.Cmd, ui.KeyW)
+	waitFrames()
+	if !tt.HasText("Recently Added") || !tt.HasText("Favorites") {
+		t.Fatalf("expected last tab close to fall back to Onboarding, texts=%v", tt.Texts())
 	}
 }

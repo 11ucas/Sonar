@@ -927,6 +927,7 @@ func TestSidebarFavoriteOpensGitRepoInTreeMode(t *testing.T) {
 
 	clickFav := func(label, wantDir string, wantGit bool, wantMode ViewMode) {
 		t.Helper()
+		openOnboardingForTest(t, app, tt)
 		if err := tt.Click(label); err != nil {
 			t.Fatalf("click %s: %v", label, err)
 		}
@@ -958,6 +959,7 @@ func TestSidebarFavoriteOpensGitRepoInTreeMode(t *testing.T) {
 	// Async path used by a real window: the click must still land on Tree after the load resolves.
 	var queued []func()
 	app.dirLoadAsyncFn = func(fn func()) { queued = append(queued, fn) }
+	openOnboardingForTest(t, app, tt)
 	if err := tt.Click("GitFav"); err != nil {
 		t.Fatal(err)
 	}

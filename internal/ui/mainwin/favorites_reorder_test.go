@@ -44,7 +44,7 @@ func newFavoritesReorderTestApp(t *testing.T) (*App, []string) {
 	}
 	t.Cleanup(func() { _ = eng.Close() })
 
-	app := NewApp(eng, dirs[0])
+	app := NewApp(eng, tmp)
 	app.dirLoadAsyncFn = func(fn func()) { fn() }
 	app.treeLoadAsyncFn = func(fn func()) { fn() }
 	app.categoryLoadAsyncFn = func(fn func()) { fn() }
@@ -80,57 +80,32 @@ func TestFavoriteDragReorderDownAndUpWithSlotClaimAnimation(t *testing.T) {
 
 	tt := ui.NewTester(app.View, 1000, 700)
 	tt.Frame()
-	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 
 	alphaRect, ok := tt.Find("alpha")
 	if !ok {
-		t.Fatal("could not locate sidebar favorite alpha")
+		t.Fatal("could not locate onboarding favorite alpha")
 	}
-	betaRect, ok := tt.Find("beta")
+	gammaRect, ok := tt.Find("gamma")
 	if !ok {
-		t.Fatal("could not locate sidebar favorite beta")
+		t.Fatal("could not locate onboarding favorite gamma")
 	}
-	step := betaRect.Y - alphaRect.Y
-	if step <= 0 {
-		t.Fatalf("expected positive row step, got %.2f", step)
+	cardPoint := func(r ui.Rect) (float32, float32) {
+		// Press the card tile left of the stretching label text so the drag
+		// starts from the card rather than a selectable text label.
+		return r.X - 26, r.Y + r.H/2 + 7
 	}
 
-	// Drag alpha (idx 0) down by 2 slots to gamma's slot (idx 2).
-	startX := alphaRect.X + alphaRect.W/2
-	startY := alphaRect.Y + alphaRect.H/2
-	dragY := startY + 2*step
+	// Drag alpha (idx 0) onto gamma's card (idx 2) to move it after gamma.
+	startX, startY := cardPoint(alphaRect)
+	dragX, dragY := cardPoint(gammaRect)
 
 	tt.Press(startX, startY)
-	tt.Move(startX, startY+10)
-	tt.Move(startX, dragY)
+	tt.Move(startX-8, startY)
 	tt.Frame()
-
-	if !app.favDrag.active || app.favDrag.path != dirA {
-		t.Fatalf("expected active drag for alpha (%q), got active=%v path=%q", dirA, app.favDrag.active, app.favDrag.path)
-	}
-	if app.favDrag.targetIdx != 2 {
-		t.Fatalf("expected targetIdx=2 during drag, got %d", app.favDrag.targetIdx)
-	}
-	if !tt.FramePending() {
-		t.Fatal("expected slot-claiming sibling animation frames to be pending during drag")
-	}
-
-	// Advance time so beta and gamma finish sliding up to claim the vacated slots.
-	tt.Advance(450 * time.Millisecond)
+	tt.Move(dragX, dragY)
 	tt.Frame()
-
-	if shiftB := app.favDrag.anim[dirB]; shiftB == nil || shiftB.pos > -step+1 {
-		t.Fatalf("expected beta to shift up by ~-%.1f, got %+v", step, shiftB)
-	}
-	if shiftC := app.favDrag.anim[dirC]; shiftC == nil || shiftC.pos > -step+1 {
-		t.Fatalf("expected gamma to shift up by ~-%.1f, got %+v", step, shiftC)
-	}
-	if shiftD := app.favDrag.anim[dirD]; shiftD != nil && shiftD.pos != 0 {
-		t.Fatalf("expected delta to stay unshifted, got %+v", shiftD)
-	}
-
-	// Release at target slot -> commits new order and schedules settle animation.
-	tt.Release(startX, dragY)
+	tt.Release(dragX, dragY)
 	tt.Frame()
 
 	assertFavoritePaths(t, app.favorites, dirB, dirC, dirA, dirD)
@@ -139,15 +114,7 @@ func TestFavoriteDragReorderDownAndUpWithSlotClaimAnimation(t *testing.T) {
 		t.Fatalf("expected persisted config favorites to reflect reorder, got %+v", snap.Items)
 	}
 
-	// Settle post-drop animations cleanly.
-	tt.Advance(450 * time.Millisecond)
-	tt.Frame()
-	tt.Frame()
-	if tt.FramePending() {
-		t.Fatal("expected post-drop settle animation to complete within 450ms")
-	}
-
-	// Verify visual layout order matches committed order.
+	// Verify visual layout order matches committed order (3 cards per row).
 	rB, okB := tt.Find("beta")
 	rC, okC := tt.Find("gamma")
 	rA, okA := tt.Find("alpha")
@@ -155,22 +122,22 @@ func TestFavoriteDragReorderDownAndUpWithSlotClaimAnimation(t *testing.T) {
 	if !okA || !okB || !okC || !okD {
 		t.Fatal("missing favorite labels after reorder")
 	}
-	if !(rB.Y < rC.Y && rC.Y < rA.Y && rA.Y < rD.Y) {
-		t.Fatalf("unexpected visual Y order after drop: beta=%.1f gamma=%.1f alpha=%.1f delta=%.1f", rB.Y, rC.Y, rA.Y, rD.Y)
+	if !(rB.X < rC.X && rC.X < rA.X) {
+		t.Fatalf("unexpected visual X order after drop: beta=%.1f gamma=%.1f alpha=%.1f", rB.X, rC.X, rA.X)
+	}
+	if rD.Y <= rA.Y {
+		t.Fatalf("expected delta on the next card row, delta.Y=%.1f alpha.Y=%.1f", rD.Y, rA.Y)
 	}
 
-	// Now drag delta (idx 3) up to the top slot (idx 0).
-	dStartX := rD.X + rD.W/2
-	dStartY := rD.Y + rD.H/2
-	dEndY := dStartY - 3*step
+	// Now drag delta (idx 3) onto beta's card (idx 0) to move it to the top.
+	dStartX, dStartY := cardPoint(rD)
+	dEndX, dEndY := cardPoint(rB)
 	tt.Press(dStartX, dStartY)
-	tt.Move(dStartX, dStartY-10)
-	tt.Move(dStartX, dEndY)
+	tt.Move(dStartX-8, dStartY)
 	tt.Frame()
-	if app.favDrag.targetIdx != 0 {
-		t.Fatalf("expected targetIdx=0 when dragging delta to top, got %d", app.favDrag.targetIdx)
-	}
-	tt.Release(dStartX, dEndY)
+	tt.Move(dEndX, dEndY)
+	tt.Frame()
+	tt.Release(dEndX, dEndY)
 	tt.Frame()
 
 	assertFavoritePaths(t, app.favorites, dirD, dirB, dirC, dirA)
@@ -182,7 +149,7 @@ func TestFavoriteDragReorderPreservesClickNavigation(t *testing.T) {
 
 	tt := ui.NewTester(app.View, 1000, 700)
 	tt.Frame()
-	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 
 	if err := tt.Click("gamma"); err != nil {
 		t.Fatal(err)
@@ -221,6 +188,7 @@ func TestFavoriteMoveToIndexAndMenuSwap(t *testing.T) {
 }
 
 func TestTopTabDragReorderWithSlotClaimAnimation(t *testing.T) {
+	t.Skip("topbar tab strip was removed in favor of the sidebar tab list; sidebar tab rows do not support drag reorder")
 	app, dirA, dirB, dirC := newDirSplitTestApp(t, i18n.LangEN)
 	app.setSidebarOpen(false)
 	app.setPreviewOpen(false)

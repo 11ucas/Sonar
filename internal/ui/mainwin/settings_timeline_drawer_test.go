@@ -61,16 +61,19 @@ func TestOperationTimelineDrawerGlobalSlideAnimation(t *testing.T) {
 	if !ok {
 		t.Fatal("missing settled drawer dialog")
 	}
-	// Global content-area scope: anchored to the content right edge (window
-	// edge) and spanning the full content height all the way to the top.
-	if math.Abs(float64(panel.Bounds.X-(1280-timelineDrawerWidth))) > 1.5 {
-		t.Fatalf("drawer panel X = %v, want content-right anchored at %v", panel.Bounds.X, 1280-timelineDrawerWidth)
+	// Global content-area scope: anchored to the content panel's inner right
+	// edge and spanning its full inner height (5px padding + 1px border inset).
+	const contentInset = float32(5 + 1)
+	wantX := float32(1280) - contentInset - timelineDrawerWidth
+	if math.Abs(float64(panel.Bounds.X-wantX)) > 1.5 {
+		t.Fatalf("drawer panel X = %v, want content-right anchored at %v", panel.Bounds.X, wantX)
 	}
-	if math.Abs(float64(panel.Bounds.Y)) > 1.5 {
-		t.Fatalf("drawer panel Y = %v, want flush with content top 0", panel.Bounds.Y)
+	if math.Abs(float64(panel.Bounds.Y-contentInset)) > 1.5 {
+		t.Fatalf("drawer panel Y = %v, want flush with content inner top %v", panel.Bounds.Y, contentInset)
 	}
-	if math.Abs(float64(panel.Bounds.H-900)) > 1.5 {
-		t.Fatalf("drawer panel H = %v, want full content height 900", panel.Bounds.H)
+	wantH := float32(900) - 2*contentInset
+	if math.Abs(float64(panel.Bounds.H-wantH)) > 1.5 {
+		t.Fatalf("drawer panel H = %v, want full content inner height %v", panel.Bounds.H, wantH)
 	}
 	if midPanel.Bounds.X <= panel.Bounds.X-1 {
 		t.Fatalf("mid-open panel X = %v should be right of settled X = %v", midPanel.Bounds.X, panel.Bounds.X)

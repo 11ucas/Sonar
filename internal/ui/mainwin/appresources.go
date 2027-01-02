@@ -236,6 +236,7 @@ func (a *App) prepareAppResourceTab(t *Tab) {
 	if t == nil {
 		return
 	}
+	a.clearOnboardingState(t)
 	a.clearWorkspaceContext(t)
 	t.clearPendingAutoPreview()
 	t.clearDoubleClickSuppress()

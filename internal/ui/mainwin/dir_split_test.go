@@ -72,23 +72,22 @@ func TestDirSplitContextMenusAndMaxCap(t *testing.T) {
 		t.Fatal("expected non-nil menu icons for vertical and horizontal split items")
 	}
 
-	// 1. Right-click the ACTUAL Top Tab -> verify Chinese menu items & split vertically without panic
-	tabInfo, ok := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(app.curTab()))
-	if !ok {
-		t.Fatal("expected active tab in feature bar")
+	// 1. Right-click folder nested_dir -> "打开到" -> "垂直拆分视图" creates a left | right split.
+	nestedDir := filepath.Join(dirA, "nested_dir")
+	if err := tt.RightClick("nested_dir"); err != nil {
+		t.Fatalf("right-click folder nested_dir failed: %v", err)
 	}
-	tt.RightClickAt(tabInfo.Bounds.X+tabInfo.Bounds.W/2, tabInfo.Bounds.Y+tabInfo.Bounds.H/2)
 	tt.Frame()
-	if err := tt.ChooseMenuItem("垂直拆分视图"); err != nil {
-		t.Fatalf("choose 垂直拆分视图 on actual top tab failed: %v (menu=%v)", err, tt.Menu())
+	if err := tt.ChooseMenuItem("打开到", "垂直拆分视图"); err != nil {
+		t.Fatalf("choose 打开到 -> 垂直拆分视图 on folder failed: %v (menu=%v)", err, tt.Menu())
 	}
 	tt.Frame()
 	tt.Frame()
 	if app.dirPaneCount() != 2 || !app.dirRoot.hasAxis(SplitHorizontal) {
 		t.Fatalf("expected 2 vertical-divider (left|right) panes, got count=%d", app.dirPaneCount())
 	}
-	if app.curTab().Dir != dirA {
-		t.Fatalf("expected cloned tab in new split pane to open %q, got %q", dirA, app.curTab().Dir)
+	if app.curTab().Dir != nestedDir {
+		t.Fatalf("expected cloned tab in new split pane to open %q, got %q", nestedDir, app.curTab().Dir)
 	}
 
 	// Verify each split pane starts with preview collapsed, nothing selected, and independent Preview & ViewMode controls
@@ -108,7 +107,16 @@ func TestDirSplitContextMenusAndMaxCap(t *testing.T) {
 		t.Fatalf("expected each split tab to own an independent PreviewRoot")
 	}
 	// Clicking a file in pane1 expands pane1 preview only; pane2 remains collapsed and independent
-	app.handleRowClick(t1, 1, 0) // a_small.txt
+	aSmallIdx := -1
+	for i, ent := range t1.Filtered {
+		if ent.Name == "a_small.txt" {
+			aSmallIdx = i
+		}
+	}
+	if aSmallIdx < 0 {
+		t.Fatalf("expected a_small.txt in pane1, got %+v", t1.Filtered)
+	}
+	app.handleRowClick(t1, aSmallIdx, 0)
 	app.SetViewModeForTab(t2, ViewGrid)
 	tt.Frame()
 	if !t1.ShowPreview || t2.ShowPreview {
@@ -118,9 +126,15 @@ func TestDirSplitContextMenusAndMaxCap(t *testing.T) {
 		t.Fatalf("expected pane2 ViewGrid not to mutate pane1 view mode, got t1=%v t2=%v", t1.ViewMode, t2.ViewMode)
 	}
 
-	// 2. Right-click folder row nested_dir -> split horizontally (Top / Bottom)
-	if err := tt.RightClick("nested_dir"); err != nil {
-		t.Fatalf("right-click folder nested_dir failed: %v", err)
+	// 2. Right-click folder nested_other in pane1 -> split horizontally (Top / Bottom)
+	nestedOther := filepath.Join(dirA, "nested_other")
+	if err := os.MkdirAll(nestedOther, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app.refreshTabPreserveSelection(t1)
+	tt.Frame()
+	if err := tt.RightClick("nested_other"); err != nil {
+		t.Fatalf("right-click folder nested_other failed: %v", err)
 	}
 	tt.Frame()
 	if err := tt.ChooseMenuItem("打开到", "水平拆分视图"); err != nil {
@@ -130,21 +144,26 @@ func TestDirSplitContextMenusAndMaxCap(t *testing.T) {
 	if app.dirPaneCount() != 3 || !app.dirRoot.hasAxis(SplitVertical) {
 		t.Fatalf("expected 3 nested panes with horizontal divider (top/bottom), got count=%d", app.dirPaneCount())
 	}
-	if app.curTab().Dir != filepath.Join(dirA, "nested_dir") {
-		t.Fatalf("expected new split pane to open nested_dir, got %q", app.curTab().Dir)
+	if app.curTab().Dir != nestedOther {
+		t.Fatalf("expected new split pane to open nested_other, got %q", app.curTab().Dir)
 	}
 
-	// 3. Right-click Sidebar Favorite (beta) -> split vertically -> hits 4-pane cap
+	// 3. Open Onboarding (Cmd+T) and right-click favorite beta -> split vertically -> hits 4-pane cap
+	tt.Key(ui.Cmd, ui.KeyT)
+	tt.Frame()
+	if !app.curTab().Onboarding {
+		t.Fatal("expected Cmd+T to open Onboarding tab")
+	}
 	if err := tt.RightClick("beta"); err != nil {
-		t.Fatalf("right-click sidebar favorite beta failed: %v", err)
+		t.Fatalf("right-click onboarding favorite beta failed: %v", err)
 	}
 	tt.Frame()
 	if err := tt.ChooseMenuItem("垂直拆分视图"); err != nil {
-		t.Fatalf("choose 垂直拆分视图 on sidebar favorite failed: %v (menu=%v)", err, tt.Menu())
+		t.Fatalf("choose 垂直拆分视图 on onboarding favorite failed: %v (menu=%v)", err, tt.Menu())
 	}
 	tt.Frame()
 	if app.dirPaneCount() != 4 {
-		t.Fatalf("expected 4 panes after sidebar split, got %d", app.dirPaneCount())
+		t.Fatalf("expected 4 panes after favorite split, got %d", app.dirPaneCount())
 	}
 	if app.curTab().Dir != dirB {
 		t.Fatalf("expected 4th pane to open beta %q, got %q", dirB, app.curTab().Dir)
@@ -158,7 +177,6 @@ func TestDirSplitContextMenusAndMaxCap(t *testing.T) {
 		t.Fatalf("expected pane count capped at 4 with statusNote, got count=%d note=%q", app.dirPaneCount(), app.statusNote)
 	}
 }
-
 func TestDirSplitSingleTabCloseAndCollapse(t *testing.T) {
 	app, dirA, dirB, _ := newDirSplitTestApp(t, i18n.LangEN)
 	closedWindow := 0
@@ -216,19 +234,27 @@ func TestDirSplitSingleTabCloseAndCollapse(t *testing.T) {
 		t.Fatalf("expected remaining pane to be %q, got %q", dirB, app.curTab().Dir)
 	}
 
-	// With only 1 pane + 1 tab left, Close Tab button is hidden and Cmd+W closes window
-	if _, ok := tt.Find("Close Tab"); ok {
-		t.Fatalf("expected Close Tab button hidden when only 1 pane and 1 tab remain")
-	}
+	// With only 1 pane + 1 tab left, Cmd+W resets the tab to Onboarding instead of closing the window.
 	tt.Key(ui.Cmd, ui.KeyW)
 	tt.Frame()
-	if closedWindow != 1 {
-		t.Fatalf("expected Cmd+W on final remaining tab to close window once, got %d", closedWindow)
+	if closedWindow != 0 {
+		t.Fatalf("expected Cmd+W on final remaining tab not to close window, got closed=%d", closedWindow)
+	}
+	if app.dirPaneCount() != 1 || app.totalTabCount() != 1 || !app.curTab().Onboarding {
+		t.Fatalf("expected final tab to reset to Onboarding, got panes=%d tabs=%d onboarding=%v",
+			app.dirPaneCount(), app.totalTabCount(), app.curTab().Onboarding)
+	}
+	// Closing the final Onboarding tab itself is a no-op.
+	tt.Key(ui.Cmd, ui.KeyW)
+	tt.Frame()
+	if closedWindow != 0 || app.totalTabCount() != 1 || !app.curTab().Onboarding {
+		t.Fatalf("expected Cmd+W on last Onboarding tab to be a no-op, closed=%d tabs=%d onboarding=%v",
+			closedWindow, app.totalTabCount(), app.curTab().Onboarding)
 	}
 }
 
 func TestDirSplitSidebarClickFollowsFocus(t *testing.T) {
-	app, dirA, dirB, dirC := newDirSplitTestApp(t, i18n.LangEN)
+	app, _, dirB, dirC := newDirSplitTestApp(t, i18n.LangEN)
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
@@ -242,62 +268,80 @@ func TestDirSplitSidebarClickFollowsFocus(t *testing.T) {
 	if pane2 == nil {
 		t.Fatal("failed to create second split pane")
 	}
+	// Add a gamma tab to the unfocused left pane.
+	app.openEntryInNewTabInPane(pane1.ID, provider.Entry{
+		HostID: provider.LocalHostID,
+		Path:   dirC,
+		Name:   "gamma",
+		IsDir:  true,
+	})
+	app.setActiveDirPane(pane2.ID)
 	tt.Frame()
 
-	// Focus is currently on pane2 -> clicking sidebar favorite "gamma" replaces pane2, leaving pane1 on dirA
+	// Focus is on pane2 -> clicking the sidebar tab row for gamma switches focus to pane1 and activates it.
 	if err := tt.Click("gamma"); err != nil {
-		t.Fatalf("click sidebar favorite gamma failed: %v", err)
+		t.Fatalf("click sidebar tab gamma failed: %v", err)
 	}
 	tt.Frame()
-	if pane2.activeTab().Dir != dirC {
-		t.Fatalf("expected focused pane2 to navigate to gamma %q, got %q", dirC, pane2.activeTab().Dir)
+	if app.activeDirPaneID != pane1.ID {
+		t.Fatalf("expected sidebar tab click to focus pane1 (%d), got %d", pane1.ID, app.activeDirPaneID)
 	}
-	if pane1.activeTab().Dir != dirA {
-		t.Fatalf("expected unfocused pane1 to stay on alpha %q, got %q", dirA, pane1.activeTab().Dir)
+	if pane1.activeTab().Dir != dirC {
+		t.Fatalf("expected pane1 active tab to be gamma %q, got %q", dirC, pane1.activeTab().Dir)
+	}
+	if pane2.activeTab().Dir != dirB {
+		t.Fatalf("expected pane2 to stay on beta %q, got %q", dirB, pane2.activeTab().Dir)
 	}
 
-	// Click inside pane1 (its file row a_small.txt) to move focus to pane1 -> click sidebar "beta" replaces pane1
-	if err := tt.Click("a_small.txt"); err != nil {
-		t.Fatalf("click a_small.txt in pane1 failed: %v", err)
+	// Click inside pane1 to confirm local focus, then clicking the sidebar beta row switches back to pane2.
+	if err := tt.Click("c_file.txt"); err != nil {
+		t.Fatalf("click c_file.txt in pane1 failed: %v", err)
 	}
 	tt.Frame()
 	if app.activeDirPaneID != pane1.ID {
 		t.Fatalf("expected clicking inside pane1 to focus pane1 (%d), got %d", pane1.ID, app.activeDirPaneID)
 	}
 	if err := tt.Click("beta"); err != nil {
-		t.Fatalf("click sidebar favorite beta failed: %v", err)
+		t.Fatalf("click sidebar tab beta failed: %v", err)
 	}
 	tt.Frame()
-	if pane1.activeTab().Dir != dirB {
-		t.Fatalf("expected newly focused pane1 to navigate to beta %q, got %q", dirB, pane1.activeTab().Dir)
+	if app.activeDirPaneID != pane2.ID {
+		t.Fatalf("expected sidebar tab beta click to focus pane2 (%d), got %d", pane2.ID, app.activeDirPaneID)
 	}
-	if pane2.activeTab().Dir != dirC {
-		t.Fatalf("expected pane2 to stay on gamma %q, got %q", dirC, pane2.activeTab().Dir)
+	if pane1.activeTab().Dir != dirC {
+		t.Fatalf("expected pane1 to stay on gamma %q, got %q", dirC, pane1.activeTab().Dir)
+	}
+	if pane2.activeTab().Dir != dirB {
+		t.Fatalf("expected pane2 to be beta %q, got %q", dirB, pane2.activeTab().Dir)
 	}
 }
-
 func TestDirSplitDragSidebarTabAndFolderWithHoverDelay(t *testing.T) {
 	app, dirA, dirB, dirC := newDirSplitTestApp(t, i18n.LangEN)
 	app.setPreviewOpen(false) // give file directory area plenty of width for deterministic drag coordinates
 	tt := ui.NewTester(app.View, 1200, 800)
 	tt.Frame()
 
-	// 1. Drag Sidebar Favorite "beta" to right edge of file directory area -> immediate split overlay -> splits vertically
-	favRect, ok := tt.Find("beta")
+	// 1. Drag sidebar tab "beta" to the right edge of the content pane -> immediate split overlay -> splits vertically.
+	added := app.openNewTabInPane(app.activeDirPaneID)
+	app.navigateTo(added, provider.LocalHostID, dirB, "")
+	tt.Frame()
+	betaInfo, ok := tt.AccessByRole(ui.RoleButton, "beta")
 	if !ok {
-		t.Fatal("could not locate sidebar favorite beta")
+		t.Fatal("could not locate sidebar tab beta")
 	}
-	tt.Press(favRect.X+favRect.W/2, favRect.Y+favRect.H/2)
-	tt.Move(favRect.X+favRect.W/2+20, favRect.Y+favRect.H/2)
+	bx := betaInfo.Bounds.X + betaInfo.Bounds.W/2
+	by := betaInfo.Bounds.Y + betaInfo.Bounds.H/2
+	tt.Press(bx, by)
+	tt.Move(bx+20, by)
 	tt.Move(1150, 400)
 	tt.Frame()
 	if !tt.HasText("→ Split Right") {
-		t.Fatalf("expected immediate '→ Split Right' overlay when dragging sidebar item to right edge")
+		t.Fatalf("expected immediate '→ Split Right' overlay when dragging sidebar tab to right edge")
 	}
 	tt.Release(1150, 400)
 	tt.Frame()
 	if app.dirPaneCount() != 2 || app.curTab().Dir != dirB {
-		t.Fatalf("expected sidebar drag-drop to split into 2 panes with beta active, got panes=%d dir=%q", app.dirPaneCount(), app.curTab().Dir)
+		t.Fatalf("expected sidebar tab drag-drop to split into 2 panes with beta active, got panes=%d dir=%q", app.dirPaneCount(), app.curTab().Dir)
 	}
 
 	// 2. Drag folder "nested_dir" in left pane to bottom edge -> NO split overlay before 300ms, YES after 300ms -> splits!
@@ -355,148 +399,47 @@ func TestDirSplitDragSidebarTabAndFolderWithHoverDelay(t *testing.T) {
 		t.Fatalf("expected single-tab self-edge drop to be a no-op")
 	}
 }
-
-func TestDirTabOverflowArrowsMinWidthAndReorder(t *testing.T) {
+func TestSidebarTabsRenderAndDragReorder(t *testing.T) {
 	app, dirA, _, _ := newDirSplitTestApp(t, i18n.LangEN)
 	tmp := filepath.Dir(dirA)
 	pane := app.activeDirPane()
 
-	// Create 14 extra tabs so total = 15 tabs -> guaranteed horizontal overflow at 1000px width
-	for i := 1; i <= 14; i++ {
+	for i := 1; i <= 4; i++ {
 		d := filepath.Join(tmp, fmt.Sprintf("folder_%02d", i))
-		_ = os.MkdirAll(d, 0o755)
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
 		nt := app.newWorkspaceTab(provider.LocalHostID, d)
 		pane.Tabs = append(pane.Tabs, nt)
 		app.loadTab(nt)
 	}
 	pane.ActiveIdx = 0
-	pane.tabScroll.X = 0
 
 	tt := ui.NewTester(app.View, 1000, 760)
 	tt.Frame()
-	tt.Frame() // second frame reads laid-out MaxX from ScrollState
 
-	if pane.tabScroll.MaxX <= 0 {
-		t.Fatalf("expected tab bar to overflow horizontally with 15 tabs, got MaxX=%v", pane.tabScroll.MaxX)
+	newTab, ok := tt.AccessByRole(ui.RoleButton, app.t("sidebar.new_tab"))
+	if !ok || newTab.Bounds.X+newTab.Bounds.W > 1000 || newTab.Bounds.Y+newTab.Bounds.H > 760 {
+		t.Fatalf("expected sidebar New Tab button visible within window, ok=%v bounds=%+v", ok, newTab.Bounds)
 	}
-	hasLeft, hasRight := dirTabOverflowState(pane.tabScroll)
-	if hasLeft || !hasRight {
-		t.Fatalf("expected initial overflow (left=false, right=true), got left=%v right=%v (X=%v MaxX=%v)",
-			hasLeft, hasRight, pane.tabScroll.X, pane.tabScroll.MaxX)
-	}
-	if _, ok := tt.Find("Scroll Tabs Right"); !ok {
-		t.Fatal("expected right scroll arrow button visible when tabs overflow right")
-	}
-	if arrow, ok := tt.AccessByRole(ui.RoleButton, "Scroll Tabs Right"); !ok {
-		t.Fatal("expected accessible right scroll arrow")
-	} else if arrow.Bounds.W != dirTabScrollButtonWidth || arrow.Bounds.H != topbarControlSize {
-		t.Fatalf("right scroll arrow bounds = %v, want %vx%v", arrow.Bounds, dirTabScrollButtonWidth, topbarControlSize)
-	}
-	if _, ok := tt.Find("Scroll Tabs Left"); ok {
-		t.Fatal("expected left scroll arrow button hidden at X=0")
-	}
-	initialMaxX := pane.tabScroll.MaxX
-	initialPlus, ok := tt.Find(app.t("toolbar.new_tab"))
-	if !ok || initialPlus.X+initialPlus.W > 1000 {
-		t.Fatalf("expected New Tab (+) button pinned and visible within window, ok=%v rect=%+v", ok, initialPlus)
-	}
-
-	// Verify overflow tab pills respect min/max width (compare spacing between folder_01 and folder_02)
-	// and New Tab (+) stays pinned and visible inside the window
-	r1, ok1 := tt.Find("folder_01")
-	r2, ok2 := tt.Find("folder_02")
+	r1, ok1 := tt.AccessByRole(ui.RoleButton, "folder_01")
+	r2, ok2 := tt.AccessByRole(ui.RoleButton, "folder_02")
 	if !ok1 || !ok2 {
-		t.Fatalf("expected folder_01 and folder_02 tabs visible, got ok1=%v ok2=%v", ok1, ok2)
+		t.Fatalf("expected folder_01 and folder_02 sidebar tab rows, ok1=%v ok2=%v", ok1, ok2)
 	}
-	step := r2.X - r1.X
-	if step < dirTabMinWidth-1 || step > dirTabMaxWidth+12 {
-		t.Fatalf("expected tab pill pitch in [%v, %v], got %v (r1=%+v r2=%+v)", dirTabMinWidth, dirTabMaxWidth+12, step, r1, r2)
-	}
-	if rPlus, ok := tt.Find(app.t("toolbar.new_tab")); !ok || rPlus.X+rPlus.W > 1000 {
-		t.Fatalf("expected New Tab (+) button pinned and visible within window, ok=%v rect=%+v", ok, rPlus)
-	}
+	tab1ID, tab2ID := pane.Tabs[1].ID, pane.Tabs[2].ID
 
-	// Click right scroll arrow -> scrolls right and reveals left scroll arrow
-	if err := tt.Click("Scroll Tabs Right"); err != nil {
-		t.Fatalf("click Scroll Tabs Right failed: %v", err)
-	}
-	tt.Advance(220 * time.Millisecond)
+	// Drag folder_02 up onto folder_01 to move it before folder_01.
+	tt.Press(r2.Bounds.X+r2.Bounds.W/2, r2.Bounds.Y+r2.Bounds.H/2)
+	tt.Move(r2.Bounds.X+r2.Bounds.W/2+10, r2.Bounds.Y+r2.Bounds.H/2)
+	tt.Move(r1.Bounds.X+r1.Bounds.W/2, r1.Bounds.Y+r1.Bounds.H/2)
 	tt.Frame()
-	tt.Frame()
-	if pane.tabScroll.X <= 0 {
-		t.Fatalf("expected clicking right scroll arrow to increase scroll X, got %v", pane.tabScroll.X)
-	}
-	if _, ok := tt.Find("Scroll Tabs Left"); !ok {
-		t.Fatal("expected left scroll arrow visible after scrolling right")
-	}
-	if arrow, ok := tt.AccessByRole(ui.RoleButton, "Scroll Tabs Left"); !ok {
-		t.Fatal("expected accessible left scroll arrow")
-	} else if arrow.Bounds.W != dirTabScrollButtonWidth || arrow.Bounds.H != topbarControlSize {
-		t.Fatalf("left scroll arrow bounds = %v, want %vx%v", arrow.Bounds, dirTabScrollButtonWidth, topbarControlSize)
-	}
-	midPlus, _ := tt.Find(app.t("toolbar.new_tab"))
-	if midPlus != initialPlus {
-		t.Fatalf("New Tab (+) jumped when left scroll arrow appeared: %+v -> %+v", initialPlus, midPlus)
-	}
-	if diff := pane.tabScroll.MaxX - initialMaxX; diff < -0.5 || diff > 0.5 {
-		t.Fatalf("tabScroll.MaxX jumped when left scroll arrow appeared: %.2f -> %.2f", initialMaxX, pane.tabScroll.MaxX)
-	}
-
-	// Scroll to the far right edge -> right arrow hides with zero layout jump
-	pane.tabScroll.X = pane.tabScroll.MaxX
-	tt.Frame()
-	tt.Frame()
-	if _, ok := tt.Find("Scroll Tabs Right"); ok {
-		t.Fatal("expected right scroll arrow hidden at far right edge")
-	}
-	endPlus, _ := tt.Find(app.t("toolbar.new_tab"))
-	if endPlus != initialPlus {
-		t.Fatalf("New Tab (+) jumped at far right edge: %+v -> %+v", initialPlus, endPlus)
-	}
-	if diff := pane.tabScroll.MaxX - initialMaxX; diff < -0.5 || diff > 0.5 {
-		t.Fatalf("tabScroll.MaxX jumped at far right edge: %.2f -> %.2f", initialMaxX, pane.tabScroll.MaxX)
-	}
-
-	// Scroll back to middle, then click left scroll arrow -> scrolls back toward 0
-	pane.tabScroll.X = dirTabScrollStep
-	tt.Frame()
-	tt.Frame()
-	prevX := pane.tabScroll.X
-	if err := tt.Click("Scroll Tabs Left"); err != nil {
-		t.Fatalf("click Scroll Tabs Left failed: %v", err)
-	}
-	tt.Advance(220 * time.Millisecond)
-	tt.Frame()
-	if pane.tabScroll.X >= prevX {
-		t.Fatalf("expected clicking left scroll arrow to decrease scroll X from %v, got %v", prevX, pane.tabScroll.X)
-	}
-	if backPlus, _ := tt.Find(app.t("toolbar.new_tab")); backPlus != initialPlus {
-		t.Fatalf("New Tab (+) jumped when returning to far left edge: %+v -> %+v", initialPlus, backPlus)
-	}
-
-	// Headless pointer drag reorder: drag folder_01 (idx 1) onto the right half of folder_02 (idx 2)
-	tab1ID := pane.Tabs[1].ID
-	tab2ID := pane.Tabs[2].ID
-	drag1Info, ok := tt.AccessByRole(ui.RoleGroup, "folder_01")
-	if !ok {
-		t.Fatal("expected folder_01 visible for drag reorder")
-	}
-	drag2Info, ok := tt.AccessByRole(ui.RoleGroup, "folder_02")
-	if !ok {
-		t.Fatal("expected folder_02 visible for drag reorder")
-	}
-	rDrag1, rDrag2 := drag1Info.Bounds, drag2Info.Bounds
-	tt.Press(rDrag1.X+rDrag1.W/2, rDrag1.Y+rDrag1.H/2)
-	tt.Move(rDrag1.X+rDrag1.W/2+20, rDrag1.Y+rDrag1.H/2)
-	tt.Move(rDrag2.X+rDrag2.W-2, rDrag2.Y+rDrag2.H/2)
-	tt.Frame()
-	tt.Release(rDrag2.X+rDrag2.W-2, rDrag2.Y+rDrag2.H/2)
+	tt.Release(r1.Bounds.X+r1.Bounds.W/2, r1.Bounds.Y+r1.Bounds.H/2)
 	tt.Frame()
 	if pane.Tabs[1].ID != tab2ID || pane.Tabs[2].ID != tab1ID {
-		t.Fatalf("expected pointer drag reorder [tab2, tab1], got [%d, %d]", pane.Tabs[1].ID, pane.Tabs[2].ID)
+		t.Fatalf("expected sidebar drag reorder [folder_02, folder_01], got [%d, %d]", pane.Tabs[1].ID, pane.Tabs[2].ID)
 	}
 }
-
 func TestDirSplitShortcutsPerTabSortAndNativeTagSplit(t *testing.T) {
 	app, dirA, _, _ := newDirSplitTestApp(t, i18n.LangEN)
 	tt := ui.NewTester(app.View, 1280, 800)
@@ -725,7 +668,7 @@ func TestPreviewAutoExpandCollapseAndEyeButton(t *testing.T) {
 }
 
 func TestTopBarNonTabAreaWindowDrag(t *testing.T) {
-	app, dirA, _, _ := newDirSplitTestApp(t, i18n.LangEN)
+	app, dirA, _, dirC := newDirSplitTestApp(t, i18n.LangEN)
 	tmp := filepath.Dir(dirA)
 	tabDir1 := filepath.Join(tmp, "drag_tab_one")
 	tabDir2 := filepath.Join(tmp, "drag_tab_two")
@@ -747,33 +690,29 @@ func TestTopBarNonTabAreaWindowDrag(t *testing.T) {
 	}, 1320, 820)
 	tt.Frame()
 
-	newTabRect, ok := tt.Find(app.t("toolbar.new_tab"))
+	newTabInfo, ok := tt.AccessByRole(ui.RoleButton, app.t("sidebar.new_tab"))
 	if !ok {
-		t.Fatal("expected New Tab button in top bar")
+		t.Fatal("expected New Tab button in sidebar")
 	}
-	rightControlRect, ok := tt.Find(app.t("toolbar.list_view"))
+	rightControl, ok := tt.AccessByRole(ui.RoleButton, app.t("toolbar.list_view"))
 	if !ok {
 		t.Fatal("expected view mode control in top bar")
 	}
-	tab1Info, ok := tt.AccessByRole(ui.RoleGroup, "drag_tab_one")
+	tab1Info, ok := tt.AccessByRole(ui.RoleButton, "drag_tab_one")
 	if !ok {
-		t.Fatal("expected drag_tab_one tab in top bar")
+		t.Fatal("expected drag_tab_one sidebar tab row")
 	}
-	tab2Info, ok := tt.AccessByRole(ui.RoleGroup, "drag_tab_two")
+	tab2Info, ok := tt.AccessByRole(ui.RoleButton, "drag_tab_two")
 	if !ok {
-		t.Fatal("expected drag_tab_two tab in top bar")
+		t.Fatal("expected drag_tab_two sidebar tab row")
 	}
+	newTabRect, rightControlRect := newTabInfo.Bounds, rightControl.Bounds
 	tab1Rect, tab2Rect := tab1Info.Bounds, tab2Info.Bounds
 
-	// In mygo/ui, a pure DragWindow handle intercepts button 0 (so it does not fall
-	// through to the clickable backdrop) and calls startDrag() without setting rt.pressed.
-	// When rt.pressed is nil, moving the held pointer onto a CursorPointer control still
-	// updates hover/cursor to CursorPointer; any flagClickable/flagDraggable element sets
-	// rt.pressed != nil and freezes hover/cursor instead.
 	pointerProbeX := newTabRect.X + newTabRect.W/2
 	pointerProbeY := newTabRect.Y + newTabRect.H/2
-	defaultProbeX := (newTabRect.X + newTabRect.W + rightControlRect.X) / 2
-	defaultProbeY := float32(21)
+	defaultProbeX := rightControlRect.X + rightControlRect.W/2
+	defaultProbeY := rightControlRect.Y + rightControlRect.H/2
 	isWindowDragRegion := func(x, y float32) bool {
 		bgClicks = 0
 		tt.Move(x, y)
@@ -796,48 +735,41 @@ func TestTopBarNonTabAreaWindowDrag(t *testing.T) {
 		return cur != initialCur
 	}
 
-	// 1. Wide empty spacer area between '+' and right-side toolbar controls must drag window.
-	spacerX := (newTabRect.X + newTabRect.W + rightControlRect.X) / 2
-	if !isWindowDragRegion(spacerX, 21) {
-		t.Fatalf("expected top bar spacer at (%.1f, 21) to be a pure DragWindow region", spacerX)
+	// 1. Top bar vertical padding band above the controls drags the window.
+	topBarDragX := float32(700)
+	topBarDragY := float32(10)
+	if !isWindowDragRegion(topBarDragX, topBarDragY) {
+		t.Fatalf("expected top bar padding at (%.1f, %.1f) to be a pure DragWindow region", topBarDragX, topBarDragY)
 	}
 
-	// 2. Vertical non-tab margin above tab pills inside top bar must also drag window.
-	if !isWindowDragRegion(tab1Rect.X+tab1Rect.W/2, 3) {
-		t.Fatalf("expected top bar area above tab pill at (%.1f, 3) to be a pure DragWindow region", tab1Rect.X+tab1Rect.W/2)
-	}
-
-	// 3. Sidebar top chrome empty area must drag window.
+	// 2. Sidebar top chrome empty area must drag window.
 	if !isWindowDragRegion(120, 21) {
 		t.Fatalf("expected sidebar top bar empty area at (120, 21) to be a pure DragWindow region")
 	}
 
-	// 4. Interactive tab pill itself must NOT be a window drag region (it handles click + tab drag).
+	// 3. Interactive sidebar tab row itself must NOT be a window drag region.
 	if isWindowDragRegion(tab1Rect.X+tab1Rect.W/2, tab1Rect.Y+tab1Rect.H/2) {
-		t.Fatalf("expected tab pill itself not to be a window drag region")
+		t.Fatalf("expected sidebar tab row itself not to be a window drag region")
 	}
-	// Clicking the active tab expands it; collapse it before testing tab drag.
-	tt.ClickAt(tab1Rect.X+tab1Rect.W/2, 3)
-	tt.Advance(250 * time.Millisecond)
-	tt.Frame()
 
-	// 5. Tab drag-and-drop reorder still works when dragging a tab pill.
+	// 4. Tab drag-and-drop reorder still works when dragging a sidebar tab row.
 	pane := app.activeDirPane()
 	if len(pane.Tabs) != 2 {
 		t.Fatalf("expected 2 tabs, got %d", len(pane.Tabs))
 	}
 	firstID, secondID := pane.Tabs[0].ID, pane.Tabs[1].ID
-	tt.Press(tab1Rect.X+tab1Rect.W/2, tab1Rect.Y+tab1Rect.H/2)
-	tt.Move(tab2Rect.X+tab2Rect.W*0.6, tab2Rect.Y+tab2Rect.H/2)
+	tt.Press(tab2Rect.X+tab2Rect.W/2, tab2Rect.Y+tab2Rect.H/2)
+	tt.Move(tab2Rect.X+tab2Rect.W/2+10, tab2Rect.Y+tab2Rect.H/2)
+	tt.Move(tab1Rect.X+tab1Rect.W*0.6, tab1Rect.Y+tab1Rect.H/2)
 	tt.Frame()
-	tt.Release(tab2Rect.X+tab2Rect.W*0.6, tab2Rect.Y+tab2Rect.H/2)
+	tt.Release(tab1Rect.X+tab1Rect.W*0.6, tab1Rect.Y+tab1Rect.H/2)
 	tt.Frame()
 	if pane.Tabs[0].ID != secondID || pane.Tabs[1].ID != firstID {
-		t.Fatalf("expected dragging tab 0 past tab 1 to still reorder tabs, got [%d, %d]", pane.Tabs[0].ID, pane.Tabs[1].ID)
+		t.Fatalf("expected dragging sidebar tab 1 above tab 0 to reorder tabs, got [%d, %d]", pane.Tabs[0].ID, pane.Tabs[1].ID)
 	}
 
-	// 6. In a Top / Bottom horizontal split, only the top pane's top bar drags the window;
-	// clicking the bottom pane's tab bar spacer focuses the bottom pane instead.
+	// 5. In a Top / Bottom horizontal split, only the top pane topbar drags the window;
+	// clicking a sidebar tab row switches to the bottom pane.
 	topPaneID := app.activeDirPaneID
 	app.splitDirTab(topPaneID, pane.activeTab().ID, SplitVertical)
 	tt.Frame()
@@ -845,27 +777,27 @@ func TestTopBarNonTabAreaWindowDrag(t *testing.T) {
 	if bottomPaneID == topPaneID {
 		t.Fatalf("expected splitDirPane to focus new bottom pane")
 	}
+	app.navigateTo(app.curTab(), provider.LocalHostID, dirC, "")
+	tt.Frame()
 	app.setActiveDirPane(topPaneID)
 	tt.Frame()
 
-	if !isWindowDragRegion(spacerX, 21) {
-		t.Fatalf("expected top split pane top bar spacer to remain a pure DragWindow region")
+	if !isWindowDragRegion(topBarDragX, topBarDragY) {
+		t.Fatalf("expected top split pane top bar padding to remain a pure DragWindow region")
 	}
-	// Bottom pane starts at half the 820px workspace (~410px); its top bar spacer
-	// sits below the 2px focus bar and 14px top inset (around y=426..456).
-	bottomBarY := float32(440)
-	if isWindowDragRegion(spacerX, bottomBarY) {
-		t.Fatalf("expected non-top-edge bottom split pane tab bar spacer not to drag window")
+	// Bottom pane starts around half the content height; its topbar is not top-edge and never drags the window.
+	bottomBarY := float32(420)
+	if isWindowDragRegion(topBarDragX, bottomBarY) {
+		t.Fatalf("expected non-top-edge bottom split pane top bar not to drag window")
 	}
-	app.setActiveDirPane(topPaneID)
-	tt.Frame()
-	tt.ClickAt(spacerX, bottomBarY)
+	if err := tt.Click("gamma"); err != nil {
+		t.Fatalf("click bottom pane sidebar tab gamma failed: %v", err)
+	}
 	tt.Frame()
 	if app.activeDirPaneID != bottomPaneID {
-		t.Fatalf("expected clicking bottom pane tab bar spacer to focus bottom pane %d, got %d", bottomPaneID, app.activeDirPaneID)
+		t.Fatalf("expected clicking bottom pane sidebar tab to focus bottom pane %d, got %d", bottomPaneID, app.activeDirPaneID)
 	}
 }
-
 func TestAutoExpandPreviewFromSidebarAndLeftTab(t *testing.T) {
 	app, dirA, dirB, dirC := newDirSplitTestApp(t, i18n.LangZH)
 	subB := filepath.Join(dirB, "beta_sub")
@@ -896,10 +828,8 @@ func TestAutoExpandPreviewFromSidebarAndLeftTab(t *testing.T) {
 	tt := ui.NewTester(app.View, 1320, 820)
 	tt.Frame()
 
-	// 1. Click sidebar favorite "beta" to enter dirB, then click folder & file in List view.
-	if err := tt.Click("beta"); err != nil {
-		t.Fatalf("click sidebar beta: %v", err)
-	}
+	// 1. Navigate to dirB, then click folder & file in List view.
+	app.navigateSidebarLocation(app.curTab(), provider.LocalHostID, dirB)
 	tt.Frame()
 	flushLoads()
 	tt.Frame()
@@ -1016,12 +946,10 @@ func TestAutoExpandPreviewFromSidebarAndLeftTab(t *testing.T) {
 	flushLoads()
 	tt.Frame()
 
-	// Focus left pane and navigate it to dirA via sidebar favorite "alpha".
+	// Focus left pane and navigate it to dirA.
 	app.setActiveDirPane(leftPane.ID)
 	tt.Frame()
-	if err := tt.Click("alpha"); err != nil {
-		t.Fatalf("click sidebar alpha for left pane: %v", err)
-	}
+	app.navigateSidebarLocation(leftPane.activeTab(), provider.LocalHostID, dirA)
 	tt.Frame()
 	flushLoads()
 	tt.Frame()
@@ -1063,16 +991,14 @@ func TestAutoExpandPreviewFromSidebarAndLeftTab(t *testing.T) {
 		t.Errorf("FAIL[split-left-file]: expected clicking file in unfocused left pane to expand left preview only, got left=%v right=%v", leftTab.ShowPreview, rightTab.ShowPreview)
 	}
 
-	// 5. Multi-tab top bar: add a second tab in left pane, switch back to the left tab,
-	//    enter dirB via sidebar, and verify clicking both folder and file auto-expands preview.
+	// 5. Multi-tab: add a second tab in left pane, switch back to the left tab,
+	//    navigate to dirB, and verify clicking both folder and file auto-expands preview.
 	app.openNewTabInPane(leftPane.ID)
 	flushLoads()
 	tt.Frame()
 	app.switchDirTab(leftPane.ID, 0)
 	tt.Frame()
-	if err := tt.Click("beta"); err != nil {
-		t.Fatalf("click sidebar beta for left tab: %v", err)
-	}
+	app.navigateSidebarLocation(leftPane.activeTab(), provider.LocalHostID, dirB)
 	tt.Frame()
 	flushLoads()
 	tt.Frame()
