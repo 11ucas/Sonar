@@ -5,24 +5,24 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center whitespace-nowrap rounded-full font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50",
+  "inline-flex items-center justify-center whitespace-nowrap rounded-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50",
   {
     variants: {
       variant: {
-        primary: "bg-primary text-primary-foreground hover:bg-secondary",
+        primary: "bg-foreground text-background hover:bg-secondary hover:text-secondary-foreground",
         secondary:
-          "border border-slate-300 bg-transparent text-foreground hover:border-slate-500 hover:bg-muted dark:border-slate-600 dark:hover:border-slate-500",
+          "border border-border bg-transparent text-foreground hover:border-foreground/45 hover:bg-muted",
         outline:
-          "border border-slate-300 bg-transparent text-foreground hover:border-slate-500 hover:bg-muted dark:border-slate-600 dark:hover:border-slate-500",
+          "border border-border bg-transparent text-foreground hover:border-foreground/45 hover:bg-muted",
         ghost: "hover:bg-muted hover:text-foreground",
-        link: "text-primary underline-offset-4 hover:underline",
+        link: "text-foreground underline-offset-4 hover:underline",
         destructive: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
         subtle: "bg-muted text-muted-foreground hover:bg-accent hover:text-accent-foreground",
       },
       size: {
         default: "h-10 px-5 py-2 text-sm",
-        sm: "h-9 px-4 text-sm",
-        lg: "h-12 px-7 py-3 text-base md:px-8",
+        sm: "h-8 px-3.5 text-xs",
+        lg: "h-11 px-6 py-3 text-sm md:px-7",
         icon: "h-9 w-9",
         iconlg: "h-10 w-10",
       },
