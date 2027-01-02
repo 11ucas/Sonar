@@ -8,14 +8,12 @@ import { Button } from "@/components/ui/button";
 import { SonarLogo } from "@/components/site/logo";
 import { useSite } from "@/components/site/site-provider";
 import { getDownloadUrl } from "@/lib/releases";
-import { GITHUB_URL, RELEASES_URL } from "@/lib/site";
+import { GITHUB_URL } from "@/lib/site";
 import { assetPath, cn } from "@/lib/utils";
 import MobileNavbar from "./mobile-navbar";
 
-const REPO = "https://github.com/11ucas/Sonar/blob/main";
-
 export function Navbar() {
-  const { t, lang, theme, toggleTheme, toggleLang, openPalette, platform, release } = useSite();
+  const { t, theme, toggleTheme, toggleLang, openPalette, platform, release } = useSite();
   const pathname = usePathname();
   const [scroll, setScroll] = useState(false);
 
@@ -33,14 +31,14 @@ export function Navbar() {
   const detected = getDownloadUrl(release, platform.os, platform.arch);
   const downloadHref = platform.os === "unknown" ? installHref : detected ?? release.htmlUrl;
   const downloadExternal = platform.os !== "unknown" && !detected;
-  const docsHref = `${REPO}/${lang === "zh" ? "README.zh-CN.md" : "README.md"}`;
 
   const links = [
-    { label: t.nav.features, href: `${home}#features`, external: false },
-    { label: t.nav.allFeatures, href: featuresHref, external: false },
+    { label: t.nav.access, href: `${home}#access`, external: false },
+    { label: t.nav.mount, href: `${home}#mount`, external: false },
     { label: t.nav.mcp, href: mcpHref, external: false },
-    { label: t.nav.docs, href: docsHref, external: true },
-    { label: t.nav.releases, href: RELEASES_URL, external: true },
+    { label: t.nav.preview, href: `${home}#preview`, external: false },
+    { label: t.nav.native, href: `${home}#native`, external: false },
+    { label: t.nav.allFeatures, href: featuresHref, external: false },
   ];
 
   const isActive = (href: string) => {
@@ -52,8 +50,10 @@ export function Navbar() {
   return (
     <header
       className={cn(
-        "sticky top-0 z-40 w-full border-b border-transparent transition-colors",
-        scroll && "border-border bg-background/90 backdrop-blur-md",
+        "sticky top-0 z-40 w-full border-b transition-colors",
+        scroll || pathname !== "/"
+          ? "border-border/70 bg-background/88 backdrop-blur-xl"
+          : "border-transparent bg-background/60 backdrop-blur-sm",
       )}
     >
       <div className="mx-auto flex h-auto w-full max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
@@ -69,7 +69,7 @@ export function Navbar() {
                 href={link.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="rounded-md px-3.5 py-2 text-[15px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                className="rounded-full px-3.5 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
               >
                 {link.label}
               </a>
@@ -78,8 +78,8 @@ export function Navbar() {
                 key={link.label}
                 href={link.href}
                 className={cn(
-                  "rounded-md px-3.5 py-2 text-[15px] font-medium transition-colors hover:text-foreground",
-                  isActive(link.href) ? "text-primary" : "text-muted-foreground",
+                  "rounded-full px-3.5 py-2 text-sm transition-colors hover:text-foreground",
+                  isActive(link.href) ? "text-foreground" : "text-muted-foreground",
                 )}
               >
                 {link.label}
@@ -95,7 +95,7 @@ export function Navbar() {
             rel="noopener noreferrer"
             aria-label="GitHub"
             title="GitHub"
-            className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             <Github className="h-4 w-4" />
             <span className="hidden xl:inline">GitHub</span>

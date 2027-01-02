@@ -141,7 +141,6 @@ jobs:
           ./packaging/alpha-site_test.sh
           ./packaging/perf-gate_test.sh
           ./packaging/cleanup-alpha-releases_test.sh
-          ./packaging/r2-publish_test.sh
           ./packaging/windows/build-zip_test.sh
 
       - name: Verify zero-CGO cross-platform builds and Windows ZIP packaging
@@ -333,7 +332,6 @@ jobs:
       - name: Build website
         env:
           NEXT_PUBLIC_BASE_PATH: /Sonar/
-          NEXT_PUBLIC_STATIC_BASE: https://static.mysonar.app
           GH_TOKEN: ${{ github.token }}
         run: npm run build
 
